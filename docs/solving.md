@@ -14,16 +14,18 @@ if value, ok := result.Value(x); ok {
 
 | Status | Meaning | Has an answer? |
 | --- | --- | --- |
-| `Optimal` | Proven to have the lowest total | Yes |
-| `Feasible` | Stopped early with an answer that may not be the lowest | Yes |
+| `Optimal` | Proven to have the best total | Yes |
+| `Feasible` | Stopped early with an answer that may not be the best | Yes |
 | `Infeasible` | Proven that no answer exists | No |
 | `Unknown` | Stopped early with no answer | No |
 
 These are results, not errors. `Value` and `Bound` return `ok == false` when
 there is no answer.
 
-`Bound` is a total that no answer can be lower than. After `Feasible`, the gap
-between `Total` and `Bound` is the most that could still be saved.
+The best total is the lowest after `Minimize` and the highest after `Maximize`.
+
+`Bound` is a total that no answer can beat. After `Feasible`, the gap between
+`Total` and `Bound` is the most that could still be gained.
 
 ## Options
 
@@ -37,7 +39,7 @@ result, err := model.Solve(ctx, cpsat.Options{TimeLimit: 10 * time.Second})
 | --- | --- | --- |
 | `TimeLimit` | none | |
 | `StepLimit` | none | Counts work, not seconds |
-| `GapLimit` | none | How close to the lowest total is good enough |
+| `GapLimit` | none | How close to the best total is good enough |
 | `Workers` | 1 | Threads for one solve |
 | `Seed` | 1 | Changes the order of the search |
 | `LinearizationLevel` | 1 | -1, 1 or 2 |
@@ -72,15 +74,15 @@ OR-Tools.
 
 **If a good answer is enough**, set `GapLimit`. Proving the last few percent can
 take far longer than finding a good answer. This stops once the total is proven
-to be within 5% of the lowest:
+to be within 5% of the best:
 
 ```go
 result, err := model.Solve(ctx, cpsat.Options{GapLimit: 0.05})
 ```
 
-The gap is `Total` minus `Bound`, as a share of the total's size. The status is
-`Feasible`, or `Optimal` if the two are equal. Set a time or step limit as well if
-the solve must end even when it cannot get that close.
+The gap is the difference between `Total` and `Bound`, as a share of the total's
+size. The status is `Feasible`, or `Optimal` if the two are equal. Set a time or
+step limit as well if the solve must end even when it cannot get that close.
 
 ## Stopping
 

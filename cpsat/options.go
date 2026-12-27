@@ -23,9 +23,9 @@ type Options struct {
 	StepLimit float64
 
 	// GapLimit stops the solve once the total is proven to be this close to the
-	// lowest, as a share of the total: 0.05 is within 5%. The status is then
-	// [Feasible], or [Optimal] if the total is also the lowest. The default is
-	// no limit.
+	// best, as a share of the total: 0.05 is within 5%. The status is then
+	// [Feasible], or [Optimal] if the total is also the best. The default is no
+	// limit.
 	GapLimit float64
 
 	// Workers is how many threads search at once. The default is 1, which is

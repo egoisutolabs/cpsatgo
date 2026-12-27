@@ -1,7 +1,7 @@
 # Modeling
 
 A model has variables, constraints that limit them, and a total to make as low
-as possible. Everything is a whole number.
+or as high as possible. Everything is a whole number.
 
 ## Variables
 
@@ -91,7 +91,8 @@ task of length 0 cannot be inside another one.
 model.Minimize([]cpsat.Term{x.Times(3), y.Times(5)})
 ```
 
-To maximize, negate each number and then negate `result.Total()`. A second call
+This makes the total as low as possible. `Maximize` takes the same terms and
+makes it as high as possible. A model has one total, so a second call to either
 replaces the first. Without a total, `Solve` looks for any answer.
 
 For decimals, change the unit: count cents instead of dollars.
@@ -136,7 +137,9 @@ fmt.Println(model)
 This lists every variable with its name, then every constraint, both in the order
 that CP-SAT counts them, starting from 0. `AddNoOverlap` adds one constraint for
 each task and then one more. Where a variable must be 0 instead of 1, as in
-`Unless`, -1 stands for variable 0, -2 for variable 1, and so on.
+`Unless`, -1 stands for variable 0, -2 for variable 1, and so on. After
+`Maximize`, the numbers of the total are negated and followed by
+`scaling_factor: -1`.
 
 The text is for people. Its spacing can differ between builds, so do not parse it
 or compare it.

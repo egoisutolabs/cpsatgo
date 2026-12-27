@@ -226,6 +226,34 @@ func TestGapLimit(t *testing.T) {
 	}
 }
 
+func TestMaximizeStoppedEarly(t *testing.T) {
+	t.Parallel()
+	m, vars := hardModel()
+	total := make([]cpsat.Term, len(vars))
+	for i, v := range vars {
+		total[i] = v.Times(int64(300 + 37*i%500))
+	}
+	m.Maximize(total)
+	for _, o := range []cpsat.Options{{StepLimit: 0.1}, {StepLimit: 0.5}, {GapLimit: 0.05}, {StepLimit: 0.5, Workers: 2}} {
+		r := solve(t, m, o)
+		bound, ok := r.Bound()
+		if r.Status() != cpsat.Feasible || !ok || r.Total() <= 0 || r.Total() > bound {
+			t.Errorf("%+v: %v, total %d, bound %d %v; want Feasible and 0 < total <= bound", o, r.Status(), r.Total(), bound, ok)
+		}
+		if gap := float64(bound - r.Total()); o.GapLimit > 0 && gap > o.GapLimit*float64(r.Total()) {
+			t.Errorf("%+v: total %d and bound %d are too far apart", o, r.Total(), bound)
+		}
+		var sum int64
+		for i, v := range vars {
+			value, _ := r.Value(v)
+			sum += value * total[i].Times
+		}
+		if sum != r.Total() {
+			t.Errorf("%+v: the values add up to %d, not %d", o, sum, r.Total())
+		}
+	}
+}
+
 // endsDuring is a context that has ended by the second time it is asked, but
 // never stops the solve.
 type endsDuring struct {

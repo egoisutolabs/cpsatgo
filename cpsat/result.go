@@ -7,8 +7,8 @@ type Status int
 
 const (
 	Unknown    Status = iota // stopped early with no answer
-	Optimal                  // the answer is proven to have the lowest total
-	Feasible                 // stopped early with an answer that may not be the lowest
+	Optimal                  // the answer is proven to have the best total
+	Feasible                 // stopped early with an answer that may not be the best
 	Infeasible               // proven that no answer exists
 )
 
@@ -37,7 +37,7 @@ type Result struct {
 }
 
 // Status says how the solve ended. Only [Optimal] and [Feasible] have an
-// answer. Without [Model.Minimize], any answer is Optimal.
+// answer. Without [Model.Minimize] or [Model.Maximize], any answer is Optimal.
 func (r *Result) Status() Status { return r.status }
 
 // Value returns the value of v in the answer. ok is false if there is no
@@ -52,9 +52,10 @@ func (r *Result) Value(v Var) (value int64, ok bool) {
 // Total returns the total of the answer, or 0 if there is no answer.
 func (r *Result) Total() int64 { return r.total }
 
-// Bound returns a total that no answer can be lower than. It equals Total when
-// the status is [Optimal]. ok is false if there is no answer, because CP-SAT
-// may then have stopped before it worked out a bound.
+// Bound returns a total that no answer can be lower than, or higher than after
+// [Model.Maximize]. It equals Total when the status is [Optimal]. ok is false if
+// there is no answer, because CP-SAT may then have stopped before it worked out
+// a bound.
 func (r *Result) Bound() (bound int64, ok bool) { return r.bound, r.values != nil }
 
 // Steps returns how much work the solve took, in the same unit as

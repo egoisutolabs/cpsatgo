@@ -28,7 +28,7 @@ fmt.Println(result.Status(), result.Total()) // Optimal 25
 ## Features
 
 - **Small.** One package with variables, sums, at-most-one and exactly-one
-  constraints, and a total to minimize.
+  constraints, and a total to minimize or maximize.
 - **Safe.** A mistake in a model is an error from `Solve`, with the reason. A
   variable used in the wrong model is caught, which CP-SAT itself cannot do.
 - **Fits a Go service.** Solves stop on a `context.Context`, several can run at
