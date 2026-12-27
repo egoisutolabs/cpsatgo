@@ -37,7 +37,22 @@ For exactly one, use `AddEqual` with a sum of 1.
 
 ## If one, then the other
 
-Two common rules are easy to write as sums of variables that are 0 or 1:
+`OnlyIf` and `Unless` give a sum conditions. When they do not hold, the sum is
+ignored:
+
+```go
+// A rush order has at least 20 units.
+model.AddAtLeast([]cpsat.Term{units.Times(1)}, 20).OnlyIf(rush)
+
+// Nothing ships unless the warehouse is open.
+model.AddEqual([]cpsat.Term{ship.Times(1)}, 0).Unless(open)
+```
+
+`OnlyIf` needs its variables to be 1 and `Unless` needs them to be 0. With
+several, in one call or in many, all of them must hold. Each must be limited to
+0 and 1.
+
+Two common rules are also easy to write as sums that always apply:
 
 ```go
 // If a is 1, b must be 1: a <= b.

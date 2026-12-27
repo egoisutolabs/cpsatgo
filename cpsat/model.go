@@ -53,31 +53,68 @@ func (m *Model) AddInt(least, most int64) Var {
 func (m *Model) AddBool() Var { return m.AddInt(0, 1) }
 
 // AddEqual requires the sum of terms to be exactly amount.
-func (m *Model) AddEqual(terms []Term, amount int64) { m.addSum("AddEqual", terms, amount, amount) }
+func (m *Model) AddEqual(terms []Term, amount int64) Constraint {
+	return m.addSum("AddEqual", terms, amount, amount)
+}
 
 // AddAtLeast requires the sum of terms to be least or more.
-func (m *Model) AddAtLeast(terms []Term, least int64) {
-	m.addSum("AddAtLeast", terms, least, math.MaxInt64)
+func (m *Model) AddAtLeast(terms []Term, least int64) Constraint {
+	return m.addSum("AddAtLeast", terms, least, math.MaxInt64)
 }
 
 // AddAtMost requires the sum of terms to be most or less.
-func (m *Model) AddAtMost(terms []Term, most int64) {
-	m.addSum("AddAtMost", terms, math.MinInt64, most)
+func (m *Model) AddAtMost(terms []Term, most int64) Constraint {
+	return m.addSum("AddAtMost", terms, math.MinInt64, most)
+}
+
+// Constraint is a sum that was added to a [Model]. It always applies, unless
+// [Constraint.OnlyIf] or [Constraint.Unless] gives it conditions. With several
+// conditions, from one call or from many, the sum applies only when all of them
+// hold. When it does not apply, it is ignored.
+type Constraint struct {
+	model *Model
+	proto *cpmodel.ConstraintProto // nil if the call that made it was bad
+}
+
+// OnlyIf makes the sum apply only if every condition is 1. Each must be limited
+// to 0 and 1, as those from [Model.AddBool] are. It returns c, so that calls can
+// be chained.
+func (c Constraint) OnlyIf(conditions ...Var) Constraint {
+	return c.when("OnlyIf", conditions, false)
+}
+
+// Unless makes the sum apply only if every condition is 0. Each must be limited
+// to 0 and 1, as those from [Model.AddBool] are. It returns c, so that calls can
+// be chained.
+func (c Constraint) Unless(conditions ...Var) Constraint {
+	return c.when("Unless", conditions, true)
+}
+
+func (c Constraint) when(call string, conditions []Var, negate bool) Constraint {
+	if c.proto == nil {
+		return c // Solve already reports the bad call
+	}
+	literals, ok := c.model.indexes(call, conditions)
+	if !ok {
+		return c
+	}
+	if negate {
+		for i, index := range literals {
+			literals[i] = -index - 1 // CP-SAT's form of "is 0"
+		}
+	}
+	c.proto.EnforcementLiteral = append(c.proto.EnforcementLiteral, literals...)
+	return c
 }
 
 // AddAtMostOne allows no more than one of the variables to be 1. Each must be
 // limited to 0 and 1, as those from [Model.AddBool] are.
 func (m *Model) AddAtMostOne(bools ...Var) {
-	literals := make([]int32, len(bools))
-	for i, v := range bools {
-		if !m.owns("AddAtMostOne", v) {
-			return
-		}
-		literals[i] = v.index
+	if literals, ok := m.indexes("AddAtMostOne", bools); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_AtMostOne{AtMostOne: &cpmodel.BoolArgumentProto{Literals: literals}},
+		})
 	}
-	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
-		Constraint: &cpmodel.ConstraintProto_AtMostOne{AtMostOne: &cpmodel.BoolArgumentProto{Literals: literals}},
-	})
 }
 
 // Minimize sets the total to make as low as possible, replacing any earlier
@@ -112,16 +149,18 @@ func (m *Model) SuggestValue(v Var, value int64) {
 	hint.Vars, hint.Values = append(hint.Vars, v.index), append(hint.Values, value)
 }
 
-func (m *Model) addSum(call string, terms []Term, least, most int64) {
+func (m *Model) addSum(call string, terms []Term, least, most int64) Constraint {
 	vars, times, ok := m.split(call, terms)
 	if !ok {
-		return
+		return Constraint{}
 	}
-	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+	c := &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_Linear{Linear: &cpmodel.LinearConstraintProto{
 			Vars: vars, Coeffs: times, Domain: []int64{least, most},
 		}},
-	})
+	}
+	m.proto.Constraints = append(m.proto.Constraints, c)
+	return Constraint{model: m, proto: c}
 }
 
 func (m *Model) split(call string, terms []Term) (vars []int32, times []int64, ok bool) {
@@ -133,6 +172,18 @@ func (m *Model) split(call string, terms []Term) (vars []int32, times []int64, o
 		vars[i], times[i] = term.Var.index, term.Times
 	}
 	return vars, times, true
+}
+
+// indexes returns the index of each variable, or ok == false if one is not from m.
+func (m *Model) indexes(call string, vars []Var) (indexes []int32, ok bool) {
+	indexes = make([]int32, len(vars))
+	for i, v := range vars {
+		if !m.owns(call, v) {
+			return nil, false
+		}
+		indexes[i] = v.index
+	}
+	return indexes, true
 }
 
 // owns reports whether v came from m, and records a bad call if not. CP-SAT

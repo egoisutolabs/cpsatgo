@@ -6,6 +6,12 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `OnlyIf` and `Unless` make a sum apply only if a choice is made, or only if it
+  is not. `AddEqual`, `AddAtLeast` and `AddAtMost` now return the `Constraint`
+  they are called on.
+
 ## [0.0.1] - 2026-12-27
 
 First release.

@@ -66,6 +66,68 @@ func TestAtMostOne(t *testing.T) {
 	}
 }
 
+func TestOnlyIf(t *testing.T) {
+	m := cpsat.NewModel()
+	x, rush := m.AddInt(0, 100), m.AddBool()
+	m.AddAtLeast([]cpsat.Term{x.Times(1)}, 20).OnlyIf(rush)
+	m.Minimize([]cpsat.Term{x.Times(1), rush.Times(-10)})
+	r := solve(t, m, cpsat.Options{})
+	units, _ := r.Value(x)
+	rushed, _ := r.Value(rush)
+	if r.Status() != cpsat.Optimal || r.Total() != 0 || units != 0 || rushed != 0 {
+		t.Fatalf("%v total %d, x = %d, rush = %d", r.Status(), r.Total(), units, rushed)
+	}
+}
+
+func TestUnless(t *testing.T) {
+	m := cpsat.NewModel()
+	ship, open := m.AddInt(0, 40), m.AddBool()
+	m.AddEqual([]cpsat.Term{ship.Times(1)}, 0).Unless(open)
+	m.Minimize([]cpsat.Term{open.Times(10), ship.Times(-1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != -30 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// The sum must apply for exactly one of the eight ways to set three conditions,
+// however the conditions are given.
+func TestOnlyIfAndUnlessTogether(t *testing.T) {
+	for name, limit := range map[string]func(c cpsat.Constraint, a, b, no cpsat.Var){
+		"one call each":    func(c cpsat.Constraint, a, b, no cpsat.Var) { c.OnlyIf(a, b).Unless(no) },
+		"a call for each":  func(c cpsat.Constraint, a, b, no cpsat.Var) { c.Unless(no).OnlyIf(a).OnlyIf(b) },
+		"calls not joined": func(c cpsat.Constraint, a, b, no cpsat.Var) { c.OnlyIf(a); c.Unless(no); c.OnlyIf(b) },
+		"some repeated":    func(c cpsat.Constraint, a, b, no cpsat.Var) { c.OnlyIf(a, a, b).OnlyIf().Unless(no, no) },
+	} {
+		for bits := range int64(8) {
+			m := cpsat.NewModel()
+			x, a, b, no := m.AddInt(0, 9), m.AddBool(), m.AddBool(), m.AddBool()
+			for i, v := range []cpsat.Var{a, b, no} {
+				m.AddEqual([]cpsat.Term{v.Times(1)}, bits>>i&1)
+			}
+			limit(m.AddAtLeast([]cpsat.Term{x.Times(1)}, 5), a, b, no)
+			m.Minimize([]cpsat.Term{x.Times(1)})
+			want := int64(0)
+			if bits == 0b011 { // a and b are 1, no is 0
+				want = 5
+			}
+			if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != want {
+				t.Errorf("%s, conditions %03b: %v %d, want %d", name, bits, r.Status(), r.Total(), want)
+			}
+		}
+	}
+}
+
+// OnlyIf and Unless must not hide or replace the mistake that came before them.
+func TestOnlyIfAfterBadCall(t *testing.T) {
+	foreign := cpsat.NewModel().AddBool()
+	m := cpsat.NewModel()
+	m.AddAtLeast([]cpsat.Term{foreign.Times(1)}, 1).OnlyIf(foreign).Unless(foreign)
+	wantInvalid(t, m, "AddAtLeast ")
+
+	var none cpsat.Constraint
+	none.OnlyIf(foreign).Unless(foreign) // must not panic
+}
+
 func TestEmptySums(t *testing.T) {
 	m := cpsat.NewModel()
 	m.AddEqual(nil, 0)
@@ -112,6 +174,8 @@ func TestInvalidModel(t *testing.T) {
 		build  func(m *cpsat.Model)
 	}{
 		"at most one, not 0 or 1": {"at_most_one", func(m *cpsat.Model) { m.AddAtMostOne(m.AddInt(0, 9), m.AddBool()) }},
+		"only if, not 0 or 1":     {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddInt(0, 9)) }},
+		"unless, not 0 or 1":      {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddInt(0, 9)) }},
 		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
@@ -139,6 +203,8 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddAtLeast":   func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
 			"AddAtMost":    func(m *cpsat.Model) { m.AddAtMost([]cpsat.Term{v.Times(1)}, 1) },
 			"AddAtMostOne": func(m *cpsat.Model) { m.AddAtMostOne(v) },
+			"OnlyIf":       func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
+			"Unless":       func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
 			"Minimize":     func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue": func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 		} {
@@ -201,6 +267,18 @@ func TestExtremeNumbers(t *testing.T) {
 			a, b := pick(), pick()
 			vars = append(vars, m.AddInt(min(a, b), max(a, b)))
 		}
+		choice := m.AddBool()
+		vars = append(vars, choice)
+		limit := func(c cpsat.Constraint) {
+			switch r.Intn(4) {
+			case 0:
+				c.OnlyIf(choice)
+			case 1:
+				c.Unless(choice)
+			case 2:
+				c.OnlyIf(choice).Unless(vars[r.Intn(len(vars))])
+			}
+		}
 		sum := func() (terms []cpsat.Term) {
 			for range r.Intn(4) {
 				terms = append(terms, vars[r.Intn(len(vars))].Times(pick()))
@@ -210,11 +288,11 @@ func TestExtremeNumbers(t *testing.T) {
 		for range r.Intn(3) {
 			switch r.Intn(4) {
 			case 0:
-				m.AddEqual(sum(), pick())
+				limit(m.AddEqual(sum(), pick()))
 			case 1:
-				m.AddAtLeast(sum(), pick())
+				limit(m.AddAtLeast(sum(), pick()))
 			case 2:
-				m.AddAtMost(sum(), pick())
+				limit(m.AddAtMost(sum(), pick()))
 			case 3:
 				m.AddAtMostOne(vars[r.Intn(len(vars))], vars[r.Intn(len(vars))])
 			}
