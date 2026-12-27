@@ -14,6 +14,8 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddAllowed` and `AddForbidden` take a list of combinations that are the only
   ones allowed, or that are ruled out.
 - `AddIntFrom` adds a variable that skips values, such as 0 or from 20 to 40.
+- `AddLargest` and `AddSmallest` set a variable to the largest or smallest of
+  others.
 
 ## [0.1.0] - 2026-12-27
 

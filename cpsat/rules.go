@@ -88,6 +88,35 @@ func (m *Model) AddIntFrom(ranges ...Range) Var {
 	return v
 }
 
+// AddLargest makes target equal to the largest of vars. With no vars, the model
+// has no answer.
+func (m *Model) AddLargest(target Var, vars ...Var) { m.addLargest("AddLargest", 1, target, vars) }
+
+// AddSmallest makes target equal to the smallest of vars. With no vars, the
+// model has no answer.
+func (m *Model) AddSmallest(target Var, vars ...Var) { m.addLargest("AddSmallest", -1, target, vars) }
+
+// addLargest works on times × each variable. CP-SAT only has a largest rule, and
+// the smallest is the largest of the negated variables, negated.
+func (m *Model) addLargest(call string, times int64, target Var, vars []Var) {
+	if argument, ok := m.argument(call, times, target, vars...); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_LinMax{LinMax: argument},
+		})
+	}
+}
+
+// argument returns times × target and times × each of vars, the form that most
+// of CP-SAT's arithmetic takes, or ok == false if a variable is not from m.
+func (m *Model) argument(call string, times int64, target Var, vars ...Var) (argument *cpmodel.LinearArgumentProto, ok bool) {
+	indexes, ok := m.indexes(call, append([]Var{target}, vars...))
+	if !ok {
+		return nil, false
+	}
+	all := expressions(indexes, times)
+	return &cpmodel.LinearArgumentProto{Target: all[0], Exprs: all[1:]}, true
+}
+
 // expressions returns times × each variable.
 func expressions(indexes []int32, times int64) []*cpmodel.LinearExpressionProto {
 	all := make([]*cpmodel.LinearExpressionProto, len(indexes))

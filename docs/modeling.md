@@ -101,6 +101,16 @@ model.AddAllowed([]cpsat.Var{size, colour},
 `AddForbidden` takes the same arguments and rules the rows out. Every row needs
 one value for each variable.
 
+## Arithmetic between variables
+
+A term multiplies a variable only by a fixed number. These methods set one
+variable, the first, from others:
+
+| Method | Makes `target` equal to |
+| --- | --- |
+| `AddLargest(target, a, b, c)` | The largest of `a`, `b` and `c` |
+| `AddSmallest(target, a, b, c)` | The smallest of them |
+
 ## Tasks that cannot overlap
 
 A task has a start, which is a variable, and a length. `AddNoOverlap` lets only
@@ -169,7 +179,8 @@ fmt.Println(model)
 This lists every variable with its name, then every constraint, both in the order
 that CP-SAT counts them, starting from 0. `AddNoOverlap` adds one constraint for
 each task and then one more. Where a variable must be 0 instead of 1, as in
-`Unless`, -1 stands for variable 0, -2 for variable 1, and so on.
+`Unless`, -1 stands for variable 0, -2 for variable 1, and so on. `AddSmallest`
+is listed as `lin_max`, the largest, of the same variables times -1.
 
 The text is for people. Its spacing can differ between builds, so do not parse it
 or compare it.

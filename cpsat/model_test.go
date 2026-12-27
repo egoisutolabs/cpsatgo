@@ -206,6 +206,28 @@ func TestRanges(t *testing.T) {
 	}
 }
 
+func TestLargestSmallest(t *testing.T) {
+	m := cpsat.NewModel()
+	a, b, top := m.AddInt(3, 3), m.AddInt(7, 7), m.AddInt(0, 100)
+	m.AddLargest(top, a, b)
+	m.Minimize([]cpsat.Term{top.Times(-1)})
+	wantValues(t, m, -7, nil)
+
+	m = cpsat.NewModel()
+	a, b, low := m.AddInt(3, 3), m.AddInt(7, 7), m.AddInt(0, 100)
+	m.AddSmallest(low, a, b)
+	m.Minimize([]cpsat.Term{low.Times(1)})
+	wantValues(t, m, 3, nil)
+
+	m = cpsat.NewModel()
+	m.AddLargest(m.AddInt(0, 9))
+	wantInfeasible(t, m, "largest of nothing")
+
+	m = cpsat.NewModel()
+	m.AddSmallest(m.AddInt(0, 9))
+	wantInfeasible(t, m, "smallest of nothing")
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -368,6 +390,8 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddAllDifferent": func(m *cpsat.Model) { m.AddAllDifferent(m.AddBool(), v) },
 			"AddAllowed":      func(m *cpsat.Model) { m.AddAllowed([]cpsat.Var{v}, []int64{1}) },
 			"AddForbidden":    func(m *cpsat.Model) { m.AddForbidden([]cpsat.Var{v}, []int64{1}) },
+			"AddLargest":      func(m *cpsat.Model) { m.AddLargest(m.AddBool(), v) },
+			"AddSmallest":     func(m *cpsat.Model) { m.AddSmallest(v, m.AddBool()) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
