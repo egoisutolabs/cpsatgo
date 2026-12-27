@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Task` and `Model.AddNoOverlap`, which keep tasks from running at the same
+  time.
+
 ## [0.0.1] - 2026-12-27
 
 First release.

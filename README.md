@@ -65,9 +65,10 @@ programs.
 ## Status
 
 cpsatgo is pre-1.0 and its API may still change. It covers the basic constraints
-only. Planned next are rules that apply only if a choice is made, exactly-one
-constraints, and stopping once an answer is close enough to the best. It is
-tested on macOS and Linux against OR-Tools 9.15 on every push.
+and tasks that cannot overlap. Planned next are rules that apply only if a
+choice is made, exactly-one constraints, and stopping once an answer is close
+enough to the best. It is tested on macOS and Linux against OR-Tools 9.15 on
+every push.
 
 ## Contributing
 
