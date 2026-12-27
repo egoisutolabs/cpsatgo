@@ -117,6 +117,27 @@ func (m *Model) AddProduct(target Var, factors ...Var) {
 	}
 }
 
+// AddQuotient makes target equal to number / divisor, rounded toward zero as in
+// Go. The limits of divisor must leave out 0.
+func (m *Model) AddQuotient(target, number, divisor Var) {
+	if argument, ok := m.argument("AddQuotient", 1, target, number, divisor); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_IntDiv{IntDiv: argument},
+		})
+	}
+}
+
+// AddRemainder makes target equal to number % divisor, which has the sign of
+// number as in Go. The least that divisor can be must be 1 or more. A solve
+// can outlast its limits if number is very wide; see the modeling guide.
+func (m *Model) AddRemainder(target, number, divisor Var) {
+	if argument, ok := m.argument("AddRemainder", 1, target, number, divisor); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_IntMod{IntMod: argument},
+		})
+	}
+}
+
 // argument returns times × target and times × each of vars, the form that most
 // of CP-SAT's arithmetic takes, or ok == false if a variable is not from m.
 func (m *Model) argument(call string, times int64, target Var, vars ...Var) (argument *cpmodel.LinearArgumentProto, ok bool) {

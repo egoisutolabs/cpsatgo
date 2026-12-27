@@ -111,6 +111,8 @@ variable, the first, from others:
 | `AddLargest(target, a, b, c)` | The largest of `a`, `b` and `c` |
 | `AddSmallest(target, a, b, c)` | The smallest of them |
 | `AddProduct(target, a, b)` | `a × b`, and any number of factors works |
+| `AddQuotient(target, a, b)` | `a / b`, rounded toward zero as in Go |
+| `AddRemainder(target, a, b)` | `a % b`, with the sign of `a` as in Go |
 
 ```go
 area := model.AddInt(0, 400) // room for the largest product
@@ -119,6 +121,14 @@ model.AddProduct(area, width, height)
 
 An answer outside the limits of `target` is not allowed, so give it enough room.
 For a fixed number, use a variable with one value, such as `model.AddInt(7, 7)`.
+
+The limits of a divisor must leave out 0, even if another rule already does. For
+`AddRemainder` it must also be above 0, so start it at 1: `model.AddInt(1, 9)`.
+
+Keep the limits of these variables as close as you can. With `AddRemainder`,
+CP-SAT can run for several seconds past a limit or a cancelled context if the
+divisor is not fixed and the number can be below 0, above 0 and as large as 100
+million.
 
 ## Tasks that cannot overlap
 

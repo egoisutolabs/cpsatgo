@@ -17,6 +17,8 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddLargest` and `AddSmallest` set a variable to the largest or smallest of
   others.
 - `AddProduct` multiplies variables.
+- `AddQuotient` and `AddRemainder` divide one variable by another, with the same
+  rounding as Go.
 
 ## [0.1.0] - 2026-12-27
 

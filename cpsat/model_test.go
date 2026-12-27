@@ -253,6 +253,24 @@ func TestProduct(t *testing.T) {
 	wantValues(t, m, -81, map[cpsat.Var]int64{x: 9})
 }
 
+func TestDivide(t *testing.T) {
+	for _, c := range []struct{ number, divisor, quotient, remainder int64 }{
+		{7, 2, 3, 1}, {-7, 2, -3, -1}, {6, 3, 2, 0}, {0, 5, 0, 0},
+	} {
+		m := cpsat.NewModel()
+		n, size := m.AddInt(c.number, c.number), m.AddInt(c.divisor, c.divisor)
+		q, r := m.AddInt(-100, 100), m.AddInt(-100, 100)
+		m.AddQuotient(q, n, size)
+		m.AddRemainder(r, n, size)
+		wantValues(t, m, 0, map[cpsat.Var]int64{q: c.quotient, r: c.remainder})
+	}
+
+	m := cpsat.NewModel()
+	q := m.AddInt(-100, 100)
+	m.AddQuotient(q, m.AddInt(7, 7), m.AddInt(-2, -2))
+	wantValues(t, m, 0, map[cpsat.Var]int64{q: -3})
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -376,9 +394,12 @@ func TestInvalidModel(t *testing.T) {
 		"ranges at the ends of int64": {"domain", func(m *cpsat.Model) {
 			m.AddIntFrom(cpsat.Range{Least: math.MinInt64, Most: math.MaxInt64}, cpsat.Range{Least: math.MinInt64, Most: 0}, cpsat.Range{Least: math.MaxInt64, Most: math.MaxInt64})
 		}},
-		"limits reversed": {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
-		"largest int64":   {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
-		"smallest int64":  {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
+		"divisor can be 0":        {"divisor cannot contain 0", func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be 0":     {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be below": {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
+		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
+		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
+		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
 		"length below 0": {"size", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
@@ -418,6 +439,8 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddLargest":      func(m *cpsat.Model) { m.AddLargest(m.AddBool(), v) },
 			"AddSmallest":     func(m *cpsat.Model) { m.AddSmallest(v, m.AddBool()) },
 			"AddProduct":      func(m *cpsat.Model) { m.AddProduct(m.AddBool(), v) },
+			"AddQuotient":     func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), v, m.AddInt(1, 1)) },
+			"AddRemainder":    func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), v) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
