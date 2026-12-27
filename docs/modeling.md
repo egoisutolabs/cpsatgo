@@ -85,6 +85,26 @@ A task may start exactly when another ends. The limits are on the start, so a
 task of length 3 that starts at 20 ends at 23. A length cannot be below 0, and a
 task of length 0 cannot be inside another one.
 
+## Tasks that may not happen
+
+`OnlyIf` gives a task conditions. The task counts only if all of them are 1, and
+is ignored otherwise. A job that can go on either of two machines is one task on
+each, with the same start:
+
+```go
+start, onA, onB := model.AddInt(0, 20), model.AddBool(), model.AddBool()
+model.AddExactlyOne(onA, onB)
+tasksA = append(tasksA, cpsat.Task{Start: start, Length: 3, OnlyIf: []cpsat.Var{onA}})
+tasksB = append(tasksB, cpsat.Task{Start: start, Length: 3, OnlyIf: []cpsat.Var{onB}})
+
+// Once every job is in both lists:
+model.AddNoOverlap(tasksA...)
+model.AddNoOverlap(tasksB...)
+```
+
+Each condition must be limited to 0 and 1. Sums that use the start of an ignored
+task still apply.
+
 ## The total
 
 ```go

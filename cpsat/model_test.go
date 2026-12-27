@@ -215,11 +215,20 @@ func TestInvalidModel(t *testing.T) {
 		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
-		"length below 0": {"size", func(m *cpsat.Model) {
+		"length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
+		}},
+		"optional length below 0": {"below 0", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2, OnlyIf: []cpsat.Var{m.AddBool()}})
 		}},
 		"end could overflow": {"overflow", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: math.MaxInt64})
+		}},
+		"optional end could overflow": {"overflow", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: math.MaxInt64, OnlyIf: []cpsat.Var{m.AddBool()}})
+		}},
+		"task only if, not 0 or 1": {"enforcement literal", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: 3, OnlyIf: []cpsat.Var{m.AddInt(0, 9)}})
 		}},
 		"sum could overflow": {"overflow", func(m *cpsat.Model) {
 			m.AddAtMost([]cpsat.Term{m.AddInt(0, 1<<40).Times(1 << 40)}, 5)
@@ -412,7 +421,14 @@ func TestExtremeNumbers(t *testing.T) {
 			case 5:
 				var tasks []cpsat.Task
 				for range r.Intn(4) {
-					tasks = append(tasks, cpsat.Task{Start: vars[r.Intn(len(vars))], Length: pick()})
+					task := cpsat.Task{Start: vars[r.Intn(len(vars))], Length: pick()}
+					switch r.Intn(4) {
+					case 0:
+						task.OnlyIf = []cpsat.Var{choice}
+					case 1:
+						task.OnlyIf = []cpsat.Var{choice, vars[r.Intn(len(vars))]}
+					}
+					tasks = append(tasks, task)
 				}
 				m.AddNoOverlap(tasks...)
 			}
@@ -501,5 +517,59 @@ func TestNoOverlapTwice(t *testing.T) {
 	m.Minimize([]cpsat.Term{a.Times(1), b.Times(1), c.Times(1)})
 	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 4 { // a and c may overlap, so both can start at 2
 		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// Three jobs of length 3 each go on one of two machines.
+func TestOptionalTasks(t *testing.T) {
+	m := cpsat.NewModel()
+	end := m.AddInt(0, 20)
+	var onA, onB []cpsat.Task
+	for range 3 {
+		start, a, b := m.AddInt(0, 20), m.AddBool(), m.AddBool()
+		m.AddEqual([]cpsat.Term{a.Times(1), b.Times(1)}, 1)
+		m.AddAtLeast([]cpsat.Term{end.Times(1), start.Times(-1)}, 3)
+		onA = append(onA, cpsat.Task{Start: start, Length: 3, OnlyIf: []cpsat.Var{a}})
+		onB = append(onB, cpsat.Task{Start: start, Length: 3, OnlyIf: []cpsat.Var{b}})
+	}
+	m.AddNoOverlap(onA...)
+	m.AddNoOverlap(onB...)
+	m.Minimize([]cpsat.Term{end.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 6 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// The first task must count only when all three of its conditions are 1.
+func TestOptionalTaskWithSeveralConditions(t *testing.T) {
+	for bits := range int64(8) {
+		m := cpsat.NewModel()
+		conditions := []cpsat.Var{m.AddBool(), m.AddBool(), m.AddBool()}
+		for i, v := range conditions {
+			m.AddEqual([]cpsat.Term{v.Times(1)}, bits>>i&1)
+		}
+		long, other := m.AddInt(0, 0), m.AddInt(0, 9)
+		m.AddNoOverlap(
+			cpsat.Task{Start: long, Length: 5, OnlyIf: conditions},
+			cpsat.Task{Start: other, Length: 1},
+		)
+		m.Minimize([]cpsat.Term{other.Times(1)})
+		want := int64(0)
+		if bits == 0b111 {
+			want = 5
+		}
+		if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != want {
+			t.Errorf("conditions %03b: %v %d, want %d", bits, r.Status(), r.Total(), want)
+		}
+	}
+}
+
+func TestOptionalTaskFromAnotherModel(t *testing.T) {
+	for name, v := range map[string]cpsat.Var{"another model": cpsat.NewModel().AddBool(), "zero Var": {}} {
+		t.Run(name, func(t *testing.T) {
+			m := cpsat.NewModel()
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 9), Length: 1, OnlyIf: []cpsat.Var{m.AddBool(), v}})
+			wantInvalid(t, m, "AddNoOverlap ")
+		})
 	}
 }

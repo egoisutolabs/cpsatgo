@@ -239,25 +239,38 @@ func (m *Model) reject(reason string) {
 
 // Task is something that starts at Start and takes Length. It ends at
 // Start + Length, and another task may start at that moment.
+//
+// With OnlyIf, the task happens only if every condition is 1, and is ignored
+// otherwise. Sums that use its Start still apply. Each condition must be limited
+// to 0 and 1, as those from [Model.AddBool] are.
 type Task struct {
 	Start  Var
 	Length int64
+	OnlyIf []Var
 }
 
 // AddNoOverlap keeps every two of the tasks from running at the same time. A
-// task with a Length of 0 cannot be inside another one. CP-SAT rejects a Length
-// below 0.
+// task with a Length of 0 cannot be inside another one. A Length below 0 is a
+// mistake.
 func (m *Model) AddNoOverlap(tasks ...Task) {
-	for _, task := range tasks {
-		if !m.owns("AddNoOverlap", task.Start) {
+	conditions := make([][]int32, len(tasks))
+	for i, task := range tasks {
+		literals, ok := m.indexes("AddNoOverlap", task.OnlyIf)
+		if !ok || !m.owns("AddNoOverlap", task.Start) {
 			return
 		}
+		if task.Length < 0 { // with OnlyIf, CP-SAT would only set a condition to 0
+			m.reject("AddNoOverlap was given a length below 0")
+			return
+		}
+		conditions[i] = literals
 	}
 	intervals := make([]int32, len(tasks)) // places in proto.Constraints
 	for i, task := range tasks {
 		start, once := []int32{task.Start.index}, []int64{1}
 		intervals[i] = int32(len(m.proto.Constraints))
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			EnforcementLiteral: conditions[i],
 			Constraint: &cpmodel.ConstraintProto_Interval{Interval: &cpmodel.IntervalConstraintProto{
 				Start: &cpmodel.LinearExpressionProto{Vars: start, Coeffs: once},
 				Size:  &cpmodel.LinearExpressionProto{Offset: task.Length},

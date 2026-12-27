@@ -10,6 +10,13 @@ uses [Semantic Versioning](https://semver.org/).
 
 - `Model.Name` gives a variable a name, which CP-SAT's errors about it then show.
 - Printing a `Model` lists its variables, names and constraints.
+- `Task.OnlyIf` makes a task happen only if every one of its conditions is 1, so
+  a job can choose between machines.
+
+### Changed
+
+- `Task` has new fields, so it can no longer be compared with `==`, and
+  `Task{start, 3}` must be written with field names.
 
 ## [0.1.0] - 2026-12-27
 
