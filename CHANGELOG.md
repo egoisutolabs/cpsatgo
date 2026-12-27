@@ -12,6 +12,8 @@ uses [Semantic Versioning](https://semver.org/).
   is not. `AddEqual`, `AddAtLeast` and `AddAtMost` now return a `Constraint`
   to call them on.
 - `AddExactlyOne` requires exactly one of several choices.
+- `Task` and `Model.AddNoOverlap`, which keep tasks from running at the same
+  time.
 - `Options.GapLimit` stops a solve once its answer is close enough to the best.
 - `Result.Steps` reports how much work a solve took, so that several solves can
   share one `StepLimit`.

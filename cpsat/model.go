@@ -208,3 +208,36 @@ func (m *Model) owns(call string, v Var) bool {
 	}
 	return false
 }
+
+// Task is something that starts at Start and takes Length. It ends at
+// Start + Length, and another task may start at that moment.
+type Task struct {
+	Start  Var
+	Length int64
+}
+
+// AddNoOverlap keeps every two of the tasks from running at the same time. A
+// task with a Length of 0 cannot be inside another one. CP-SAT rejects a Length
+// below 0.
+func (m *Model) AddNoOverlap(tasks ...Task) {
+	for _, task := range tasks {
+		if !m.owns("AddNoOverlap", task.Start) {
+			return
+		}
+	}
+	intervals := make([]int32, len(tasks)) // places in proto.Constraints
+	for i, task := range tasks {
+		start, once := []int32{task.Start.index}, []int64{1}
+		intervals[i] = int32(len(m.proto.Constraints))
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_Interval{Interval: &cpmodel.IntervalConstraintProto{
+				Start: &cpmodel.LinearExpressionProto{Vars: start, Coeffs: once},
+				Size:  &cpmodel.LinearExpressionProto{Offset: task.Length},
+				End:   &cpmodel.LinearExpressionProto{Vars: start, Coeffs: once, Offset: task.Length},
+			}},
+		})
+	}
+	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+		Constraint: &cpmodel.ConstraintProto_NoOverlap{NoOverlap: &cpmodel.NoOverlapConstraintProto{Intervals: intervals}},
+	})
+}

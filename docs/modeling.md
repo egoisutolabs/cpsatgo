@@ -68,6 +68,23 @@ model.AddAtMost([]cpsat.Term{a.Times(1), b.Times(-1)}, 0)
 model.AddAtMost([]cpsat.Term{boxes.Times(1), open.Times(-40)}, 0)
 ```
 
+## Tasks that cannot overlap
+
+A task has a start, which is a variable, and a length. `AddNoOverlap` lets only
+one of its tasks run at a time, for example when they share a machine:
+
+```go
+cut, drill := model.AddInt(0, 20), model.AddInt(0, 20)
+model.AddNoOverlap(
+	cpsat.Task{Start: cut, Length: 3},
+	cpsat.Task{Start: drill, Length: 2},
+)
+```
+
+A task may start exactly when another ends. The limits are on the start, so a
+task of length 3 that starts at 20 ends at 23. A length cannot be below 0, and a
+task of length 0 cannot be inside another one.
+
 ## The total
 
 ```go

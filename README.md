@@ -65,7 +65,8 @@ programs.
 ## Status
 
 cpsatgo is pre-1.0 and its API may still change. It covers the basic constraints
-only. It is tested on macOS and Linux against OR-Tools 9.15 on every push.
+and tasks that cannot overlap. It is tested on macOS and Linux against OR-Tools
+9.15 on every push.
 
 ## Contributing
 

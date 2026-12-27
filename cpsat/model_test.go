@@ -214,6 +214,12 @@ func TestInvalidModel(t *testing.T) {
 		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
+		"length below 0": {"size", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
+		}},
+		"end could overflow": {"overflow", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: math.MaxInt64})
+		}},
 		"sum could overflow": {"overflow", func(m *cpsat.Model) {
 			m.AddAtMost([]cpsat.Term{m.AddInt(0, 1<<40).Times(1 << 40)}, 5)
 		}},
@@ -243,6 +249,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"Unless":        func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
 			"Minimize":      func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
+			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
 		} {
 			t.Run(name+"/"+call, func(t *testing.T) {
 				m := cpsat.NewModel()
@@ -322,7 +329,7 @@ func TestExtremeNumbers(t *testing.T) {
 			return terms
 		}
 		for range r.Intn(3) {
-			switch r.Intn(5) {
+			switch r.Intn(6) {
 			case 0:
 				limit(m.AddEqual(sum(), pick()))
 			case 1:
@@ -333,6 +340,12 @@ func TestExtremeNumbers(t *testing.T) {
 				m.AddAtMostOne(vars[r.Intn(len(vars))], vars[r.Intn(len(vars))])
 			case 4:
 				m.AddExactlyOne(vars[r.Intn(len(vars))], vars[r.Intn(len(vars))])
+			case 5:
+				var tasks []cpsat.Task
+				for range r.Intn(4) {
+					tasks = append(tasks, cpsat.Task{Start: vars[r.Intn(len(vars))], Length: pick()})
+				}
+				m.AddNoOverlap(tasks...)
 			}
 		}
 		if r.Intn(2) == 0 {
@@ -355,5 +368,69 @@ func TestExtremeNumbers(t *testing.T) {
 	}
 	if solved < 100 || rejected < 100 {
 		t.Errorf("solved %d and rejected %d: too few of one to mean much", solved, rejected)
+	}
+}
+
+func TestNoOverlap(t *testing.T) {
+	for name, c := range map[string]struct {
+		most    int64 // the latest start
+		lengths []int64
+		status  cpsat.Status
+		starts  []int64
+	}{
+		"back to back":              {20, []int64{3, 2, 4}, cpsat.Optimal, []int64{2, 0, 5}},
+		"no room":                   {4, []int64{3, 2, 4}, cpsat.Infeasible, nil},
+		"one task":                  {20, []int64{3}, cpsat.Optimal, []int64{0}},
+		"no tasks":                  {20, nil, cpsat.Optimal, nil},
+		"length 0 where one starts": {0, []int64{3, 0}, cpsat.Optimal, []int64{0, 0}},
+		"lengths 0 at one moment":   {0, []int64{0, 0}, cpsat.Optimal, []int64{0, 0}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := cpsat.NewModel()
+			m.AddAtMost(nil, 0) // so that the tasks are not the first constraints
+			var tasks []cpsat.Task
+			var sum []cpsat.Term
+			var total int64
+			for i, length := range c.lengths {
+				start := m.AddInt(0, c.most)
+				tasks = append(tasks, cpsat.Task{Start: start, Length: length})
+				sum = append(sum, start.Times(1))
+				if c.starts != nil {
+					total += c.starts[i]
+				}
+			}
+			m.AddNoOverlap(tasks...)
+			m.Minimize(sum)
+			r := solve(t, m, cpsat.Options{})
+			if r.Status() != c.status || r.Total() != total {
+				t.Fatalf("%v %d, want %v %d", r.Status(), r.Total(), c.status, total)
+			}
+			for i, want := range c.starts {
+				if got, ok := r.Value(tasks[i].Start); got != want || !ok {
+					t.Errorf("task %d starts at %d %v, want %d", i, got, ok, want)
+				}
+			}
+		})
+	}
+}
+
+func TestNoOverlapLengthZeroInside(t *testing.T) {
+	m := cpsat.NewModel()
+	long, moment := m.AddInt(0, 0), m.AddInt(1, 9)
+	m.AddNoOverlap(cpsat.Task{Start: long, Length: 5}, cpsat.Task{Start: moment, Length: 0})
+	m.Minimize([]cpsat.Term{moment.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 5 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+func TestNoOverlapTwice(t *testing.T) {
+	m := cpsat.NewModel()
+	a, b, c := m.AddInt(0, 20), m.AddInt(0, 20), m.AddInt(0, 20)
+	m.AddNoOverlap(cpsat.Task{Start: a, Length: 3}, cpsat.Task{Start: b, Length: 2})
+	m.AddNoOverlap(cpsat.Task{Start: b, Length: 2}, cpsat.Task{Start: c, Length: 4})
+	m.Minimize([]cpsat.Term{a.Times(1), b.Times(1), c.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 4 { // a and c may overlap, so both can start at 2
+		t.Fatal(r.Status(), r.Total())
 	}
 }
