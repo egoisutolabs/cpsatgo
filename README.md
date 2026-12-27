@@ -56,7 +56,7 @@ build errors are covered in the [installation guide](docs/installation.md).
 | --- | --- |
 | [Installation](docs/installation.md) | macOS, Linux, custom locations, build errors |
 | [Modeling](docs/modeling.md) | Variables, constraints, the total, starting answers |
-| [Solving](docs/solving.md) | Statuses, options, stopping, errors, goroutines |
+| [Solving](docs/solving.md) | Statuses, options, stopping, several answers, errors, goroutines |
 
 The [API reference](https://pkg.go.dev/github.com/egoisutolabs/cpsatgo/cpsat)
 documents every method, and [`examples/`](examples/README.md) has four complete

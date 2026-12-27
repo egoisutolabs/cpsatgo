@@ -14,6 +14,7 @@ uses [Semantic Versioning](https://semver.org/).
   numbers.
 - `Options.Log` receives CP-SAT's own log, which helps to see why a solve is
   slow.
+- `Model.SolveMany` returns the best few answers instead of one.
 
 ## [0.1.0] - 2026-12-27
 

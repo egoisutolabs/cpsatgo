@@ -127,13 +127,46 @@ If the context has already ended, the solve does not start and the status is
 Ctrl-C is left to your program. To stop a solve with it, use a context from
 `signal.NotifyContext`.
 
+## Several answers
+
+`SolveMany` returns the best few answers instead of one, the best first:
+
+```go
+answers, all, err := model.SolveMany(ctx, cpsat.DefaultOptions(), 3)
+if err != nil {
+	return err
+}
+for _, answer := range answers {
+	fmt.Println(answer.Total())
+}
+```
+
+`all` is true if there are no more answers. If there are exactly 3, `all` is still
+false, because `SolveMany` stops there and does not look for a fourth.
+
+Any two answers have a different value for at least one variable. If only some
+variables matter to you, list them last. Answers that differ only elsewhere are
+then left out:
+
+```go
+answers, all, err := model.SolveMany(ctx, options, 3, road, rail, air)
+```
+
+The limits in `Options` are for the whole call. If one of them stops it, `err` is
+`nil`, `all` is false, and the last answer may be `Feasible`. With an error, such as
+from a context that ends, you still get the answers found so far.
+
+Every answer takes another solve, and each is a little slower than the last, so
+`SolveMany` suits tens of answers. On two small models, 1,000 took 2 and 44
+seconds.
+
 ## Errors
 
 | Error | Cause |
 | --- | --- |
 | `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, a name that is not valid UTF-8, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `OnlyIf` or `Unless` |
-| `*InvalidOptionsError` | An option with a value that cannot be used |
-| `ctx.Err()` | The context ended first. This is the only error that comes with a result |
+| `*InvalidOptionsError` | An option with a value that cannot be used, or asking `SolveMany` for fewer than 1 answer |
+| `ctx.Err()` | The context ended first. This is the only error from `Solve` that comes with a result |
 
 ```go
 var invalid *cpsat.InvalidModelError
@@ -150,5 +183,5 @@ and print the model; see [Modeling](modeling.md#mistakes).
 
 Several solves can run at once, of different models or of the same one. Do not
 change a model while it is being solved. Each solve uses `Workers` threads, so
-with many solves at once it is usually best to keep one worker each.
-They must not share a `Log` unless it can be written to from several goroutines.
+with many solves at once it is usually best to keep one worker each. They must
+not share a `Log` unless it can be written to from several goroutines.
