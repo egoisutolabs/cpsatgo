@@ -145,6 +145,31 @@ func TestAllDifferent(t *testing.T) {
 	wantValues(t, m, 0, nil)
 }
 
+func TestCombinations(t *testing.T) {
+	m := cpsat.NewModel()
+	size, colour := m.AddInt(0, 5), m.AddInt(0, 5)
+	m.AddAllowed([]cpsat.Var{size, colour}, []int64{1, 0}, []int64{2, 4}, []int64{3, 1})
+	m.AddAtLeast([]cpsat.Term{size.Times(1)}, 2)
+	m.Minimize([]cpsat.Term{colour.Times(1)})
+	wantValues(t, m, 1, map[cpsat.Var]int64{size: 3})
+
+	m = cpsat.NewModel()
+	a, b := m.AddBool(), m.AddBool()
+	m.AddForbidden([]cpsat.Var{a, b}, []int64{0, 0}, []int64{0, 1})
+	m.Minimize([]cpsat.Term{a.Times(3), b.Times(1)})
+	wantValues(t, m, 3, map[cpsat.Var]int64{a: 1, b: 0})
+
+	m = cpsat.NewModel()
+	m.AddAllowed([]cpsat.Var{m.AddBool()})
+	wantInfeasible(t, m, "no rows allowed")
+
+	m = cpsat.NewModel()
+	a = m.AddBool()
+	m.AddForbidden([]cpsat.Var{a})
+	m.Minimize([]cpsat.Term{a.Times(1)})
+	wantValues(t, m, 0, nil)
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -256,9 +281,16 @@ func TestInvalidModel(t *testing.T) {
 		"exactly one, not 0 or 1": {"exactly_one", func(m *cpsat.Model) { m.AddExactlyOne(m.AddInt(0, 9), m.AddBool()) }},
 		"only if, not 0 or 1":     {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddInt(0, 9)) }},
 		"unless, not 0 or 1":      {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddInt(0, 9)) }},
-		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
-		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
-		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
+		"allowed, short row": {"AddAllowed was given 2 variables, but row 1 has 1 values", func(m *cpsat.Model) {
+			m.AddAllowed([]cpsat.Var{m.AddBool(), m.AddBool()}, []int64{0, 1}, []int64{1})
+		}},
+		"forbidden, long row": {"AddForbidden was given 1 variables, but row 0 has 2 values", func(m *cpsat.Model) {
+			m.AddForbidden([]cpsat.Var{m.AddBool()}, []int64{0, 1})
+		}},
+		"allowed, no variables": {"AddAllowed was given no variables", func(m *cpsat.Model) { m.AddAllowed(nil, nil) }},
+		"limits reversed":       {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
+		"largest int64":         {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
+		"smallest int64":        {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
 		"length below 0": {"size", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
@@ -293,6 +325,8 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"OnlyIf":          func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
 			"Unless":          func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
 			"AddAllDifferent": func(m *cpsat.Model) { m.AddAllDifferent(m.AddBool(), v) },
+			"AddAllowed":      func(m *cpsat.Model) { m.AddAllowed([]cpsat.Var{v}, []int64{1}) },
+			"AddForbidden":    func(m *cpsat.Model) { m.AddForbidden([]cpsat.Var{v}, []int64{1}) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },

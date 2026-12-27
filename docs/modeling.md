@@ -77,6 +77,23 @@ each person:
 model.AddAllDifferent(anna, ben, chloe)
 ```
 
+## Listed combinations
+
+`AddAllowed` takes the only combinations that may be used, one row for each. This
+suits rules that are easier to list than to write as a sum:
+
+```go
+// The sizes and colours in stock.
+model.AddAllowed([]cpsat.Var{size, colour},
+	[]int64{1, 0},
+	[]int64{2, 4},
+	[]int64{3, 1},
+)
+```
+
+`AddForbidden` takes the same arguments and rules the rows out. Every row needs
+one value for each variable.
+
 ## Tasks that cannot overlap
 
 A task has a start, which is a variable, and a length. `AddNoOverlap` lets only
