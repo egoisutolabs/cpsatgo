@@ -113,6 +113,7 @@ variable, the first, from others:
 | `AddProduct(target, a, b)` | `a × b`, and any number of factors works |
 | `AddQuotient(target, a, b)` | `a / b`, rounded toward zero as in Go |
 | `AddRemainder(target, a, b)` | `a % b`, with the sign of `a` as in Go |
+| `AddLookup(target, position, list...)` | The variable at `position` in `list`, counting from 0 |
 
 ```go
 area := model.AddInt(0, 400) // room for the largest product

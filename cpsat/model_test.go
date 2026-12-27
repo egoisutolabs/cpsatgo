@@ -271,6 +271,23 @@ func TestDivide(t *testing.T) {
 	wantValues(t, m, 0, map[cpsat.Var]int64{q: -3})
 }
 
+func TestLookup(t *testing.T) {
+	m := cpsat.NewModel()
+	price, at := m.AddInt(0, 100), m.AddInt(0, 9)
+	m.AddLookup(price, at, m.AddInt(40, 40), m.AddInt(25, 25), m.AddInt(60, 60))
+	m.Minimize([]cpsat.Term{price.Times(1)})
+	wantValues(t, m, 25, map[cpsat.Var]int64{at: 1})
+
+	m = cpsat.NewModel()
+	m.AddLookup(m.AddInt(0, 100), m.AddInt(3, 9), m.AddInt(40, 40), m.AddInt(25, 25), m.AddInt(60, 60))
+	wantInfeasible(t, m, "position 3 of 0 to 2")
+
+	m = cpsat.NewModel()
+	first := m.AddInt(0, 9)
+	m.AddLookup(m.AddInt(4, 4), m.AddInt(0, 0), first, m.AddInt(0, 9))
+	wantValues(t, m, 0, map[cpsat.Var]int64{first: 4})
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -397,6 +414,7 @@ func TestInvalidModel(t *testing.T) {
 		"divisor can be 0":        {"divisor cannot contain 0", func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
 		"remainder, can be 0":     {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
 		"remainder, can be below": {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
+		"lookup in an empty list": {"element", func(m *cpsat.Model) { m.AddLookup(m.AddBool(), m.AddBool()) }},
 		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
@@ -441,6 +459,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddProduct":      func(m *cpsat.Model) { m.AddProduct(m.AddBool(), v) },
 			"AddQuotient":     func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), v, m.AddInt(1, 1)) },
 			"AddRemainder":    func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), v) },
+			"AddLookup":       func(m *cpsat.Model) { m.AddLookup(m.AddBool(), v, m.AddBool()) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },

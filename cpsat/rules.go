@@ -138,6 +138,21 @@ func (m *Model) AddRemainder(target, number, divisor Var) {
 	}
 }
 
+// AddLookup makes target equal to the variable at position in list. Positions
+// start at 0, and one outside the list is not allowed.
+func (m *Model) AddLookup(target, position Var, list ...Var) {
+	indexes, ok := m.indexes("AddLookup", append([]Var{target, position}, list...))
+	if !ok {
+		return
+	}
+	all := expressions(indexes, 1)
+	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+		Constraint: &cpmodel.ConstraintProto_Element{Element: &cpmodel.ElementConstraintProto{
+			LinearTarget: all[0], LinearIndex: all[1], Exprs: all[2:],
+		}},
+	})
+}
+
 // argument returns times × target and times × each of vars, the form that most
 // of CP-SAT's arithmetic takes, or ok == false if a variable is not from m.
 func (m *Model) argument(call string, times int64, target Var, vars ...Var) (argument *cpmodel.LinearArgumentProto, ok bool) {

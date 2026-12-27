@@ -19,6 +19,7 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddProduct` multiplies variables.
 - `AddQuotient` and `AddRemainder` divide one variable by another, with the same
   rounding as Go.
+- `AddLookup` picks a value from a list by its position.
 
 ## [0.1.0] - 2026-12-27
 
