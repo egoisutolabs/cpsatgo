@@ -233,6 +233,10 @@ func TestInvalidModel(t *testing.T) {
 			use := cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: math.MaxInt64}
 			m.AddCapacity(4, use, use)
 		}},
+		"side below 0": {"AddNoOverlap2D ", func(m *cpsat.Model) {
+			start := m.AddInt(0, 20)
+			m.AddNoOverlap2D(cpsat.Box{X: cpsat.Task{Start: start, Length: 2}, Y: cpsat.Task{Start: start, Length: -2}})
+		}},
 		"flexible length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), LengthVar: m.AddInt(-1, 5)})
 		}},
@@ -288,7 +292,11 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
 			"Name":          func(m *cpsat.Model) { m.Name(v, "boxes") },
-			"AddCapacity":   func(m *cpsat.Model) { m.AddCapacity(1, cpsat.Use{Task: cpsat.Task{Start: v, Length: 1}}) },
+			"AddNoOverlap2D": func(m *cpsat.Model) {
+				fine := cpsat.Task{Start: m.AddInt(0, 9), Length: 1}
+				m.AddNoOverlap2D(cpsat.Box{X: fine, Y: fine}, cpsat.Box{X: fine, Y: cpsat.Task{Start: v, Length: 1}})
+			},
+			"AddCapacity": func(m *cpsat.Model) { m.AddCapacity(1, cpsat.Use{Task: cpsat.Task{Start: v, Length: 1}}) },
 		} {
 			t.Run(name+"/"+call, func(t *testing.T) {
 				m := cpsat.NewModel()
@@ -463,15 +471,22 @@ func TestExtremeNumbers(t *testing.T) {
 					}
 					tasks = append(tasks, task)
 				}
-				if r.Intn(2) == 0 {
+				switch r.Intn(3) {
+				case 0:
 					m.AddNoOverlap(tasks...)
-					break
+				case 1:
+					var uses []cpsat.Use
+					for _, task := range tasks {
+						uses = append(uses, cpsat.Use{Task: task, Amount: pick()})
+					}
+					m.AddCapacity(pick(), uses...)
+				case 2:
+					var boxes []cpsat.Box
+					for i, task := range tasks {
+						boxes = append(boxes, cpsat.Box{X: task, Y: tasks[len(tasks)-1-i]})
+					}
+					m.AddNoOverlap2D(boxes...)
 				}
-				var uses []cpsat.Use
-				for _, task := range tasks {
-					uses = append(uses, cpsat.Use{Task: task, Amount: pick()})
-				}
-				m.AddCapacity(pick(), uses...)
 			}
 		}
 		if r.Intn(2) == 0 {
@@ -684,5 +699,120 @@ func TestCapacity(t *testing.T) {
 				t.Fatalf("%v %d, want %v %d", r.Status(), r.Total(), c.status, c.end)
 			}
 		})
+	}
+}
+
+// Three boxes of 2 by 2 go in a strip that is 4 wide.
+func TestBoxes(t *testing.T) {
+	m := cpsat.NewModel()
+	height := m.AddInt(0, 60)
+	var boxes []cpsat.Box
+	for range 3 {
+		x, y := m.AddInt(0, 2), m.AddInt(0, 50)
+		m.AddAtLeast([]cpsat.Term{height.Times(1), y.Times(-1)}, 2)
+		boxes = append(boxes, cpsat.Box{X: cpsat.Task{Start: x, Length: 2}, Y: cpsat.Task{Start: y, Length: 2}})
+	}
+	m.AddNoOverlap2D(boxes...)
+	m.Minimize([]cpsat.Term{height.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 4 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// Two boxes in fixed places. Swapping X and Y must not change the answer.
+func TestBoxesInFixedPlaces(t *testing.T) {
+	for name, c := range map[string]struct {
+		a, b [4]int64 // left, bottom, width, height
+		fit  bool
+	}{
+		"apart":                  {[4]int64{0, 0, 2, 2}, [4]int64{5, 5, 2, 2}, true},
+		"touch at a side":        {[4]int64{0, 0, 2, 3}, [4]int64{2, 0, 2, 3}, true},
+		"touch at a corner":      {[4]int64{0, 0, 2, 3}, [4]int64{2, 3, 2, 3}, true},
+		"overlap":                {[4]int64{0, 0, 2, 3}, [4]int64{1, 2, 2, 3}, false},
+		"overlap in X only":      {[4]int64{0, 0, 2, 3}, [4]int64{1, 3, 2, 3}, true},
+		"one inside the other":   {[4]int64{0, 0, 9, 9}, [4]int64{4, 4, 1, 1}, false},
+		"a side of 0 inside":     {[4]int64{0, 0, 9, 9}, [4]int64{4, 4, 0, 1}, false},
+		"a side of 0 on an edge": {[4]int64{0, 0, 9, 9}, [4]int64{9, 4, 0, 1}, true},
+	} {
+		for _, swap := range []bool{false, true} {
+			m := cpsat.NewModel()
+			var boxes []cpsat.Box
+			for _, box := range [][4]int64{c.a, c.b} {
+				x := cpsat.Task{Start: m.AddInt(box[0], box[0]), Length: box[2]}
+				y := cpsat.Task{Start: m.AddInt(box[1], box[1]), Length: box[3]}
+				if swap {
+					x, y = y, x
+				}
+				boxes = append(boxes, cpsat.Box{X: x, Y: y})
+			}
+			m.AddNoOverlap2D(boxes...)
+			want := cpsat.Infeasible
+			if c.fit {
+				want = cpsat.Optimal
+			}
+			if r := solve(t, m, cpsat.Options{}); r.Status() != want {
+				t.Errorf("%s, swapped %v: %v, want %v", name, swap, r.Status(), want)
+			}
+		}
+	}
+}
+
+// A box counts only if the conditions of both its sides hold.
+func TestOptionalBoxes(t *testing.T) {
+	for bits := range int64(4) {
+		m := cpsat.NewModel()
+		a, b := m.AddBool(), m.AddBool()
+		m.AddEqual([]cpsat.Term{a.Times(1)}, bits&1)
+		m.AddEqual([]cpsat.Term{b.Times(1)}, bits>>1)
+		zero := m.AddInt(0, 0)
+		m.AddNoOverlap2D(
+			cpsat.Box{
+				X: cpsat.Task{Start: zero, Length: 2, OnlyIf: []cpsat.Var{a}},
+				Y: cpsat.Task{Start: zero, Length: 2, OnlyIf: []cpsat.Var{b}},
+			},
+			cpsat.Box{X: cpsat.Task{Start: zero, Length: 2}, Y: cpsat.Task{Start: zero, Length: 2}},
+		)
+		want := cpsat.Optimal
+		if bits == 0b11 {
+			want = cpsat.Infeasible
+		}
+		if r := solve(t, m, cpsat.Options{}); r.Status() != want {
+			t.Errorf("conditions %02b: %v, want %v", bits, r.Status(), want)
+		}
+	}
+}
+
+// CP-SAT 9.15 counts the first box even when the choice is 0, if only one side
+// has the condition. The second box would then have to move to 2.
+func TestOptionalBoxWithConditionOnOneSide(t *testing.T) {
+	m := cpsat.NewModel()
+	choice, corner, place := m.AddBool(), m.AddInt(0, 0), m.AddInt(0, 2)
+	m.AddNoOverlap2D(
+		cpsat.Box{
+			X: cpsat.Task{Start: corner, Length: 3, OnlyIf: []cpsat.Var{choice}},
+			Y: cpsat.Task{Start: corner, Length: 2},
+		},
+		cpsat.Box{X: cpsat.Task{Start: place, Length: 3}, Y: cpsat.Task{Start: place, Length: 3}},
+	)
+	m.Minimize([]cpsat.Term{choice.Times(-2), place.Times(2)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 0 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// The choice costs 1, so the first two boxes are ignored and y can be 0. CP-SAT
+// 9.15 puts y at -1 if the model leaves out how each end follows from the rest.
+func TestOptionalBoxesWithFlexibleLength(t *testing.T) {
+	m := cpsat.NewModel()
+	choice, zero, y := m.AddBool(), m.AddInt(0, 0), m.AddInt(-1, 0)
+	only, tall := []cpsat.Var{choice}, m.AddInt(1, 1)
+	m.AddNoOverlap2D(
+		cpsat.Box{X: cpsat.Task{Start: m.AddInt(0, 3), OnlyIf: only}, Y: cpsat.Task{Start: y, LengthVar: tall}},
+		cpsat.Box{X: cpsat.Task{Start: zero, Length: 3, OnlyIf: only}, Y: cpsat.Task{Start: y, LengthVar: tall}},
+		cpsat.Box{X: cpsat.Task{Start: m.AddInt(1, 1), Length: 1}, Y: cpsat.Task{Start: zero, LengthVar: tall}},
+	)
+	m.Minimize([]cpsat.Term{choice.Times(1), y.Times(-2)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 0 {
+		t.Fatal(r.Status(), r.Total())
 	}
 }

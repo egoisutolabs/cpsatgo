@@ -140,6 +140,28 @@ model.AddCapacity(5,
 These tasks can be optional and have flexible lengths too. An amount cannot be
 below 0. A task with an amount or a length of 0 uses nothing.
 
+## Boxes that cannot overlap
+
+`AddNoOverlap2D` keeps boxes apart in two directions at once, for example to load
+a truck or lay out a page. The sides of a box are tasks: `X` starts at its left
+edge and is as long as the box is wide, and `Y` does the same from the bottom:
+
+```go
+// Boxes of 2 by 2 in a strip that is 4 wide, so x is at most 2.
+x, y := model.AddInt(0, 2), model.AddInt(0, 50)
+boxes = append(boxes, cpsat.Box{
+	X: cpsat.Task{Start: x, Length: 2},
+	Y: cpsat.Task{Start: y, Length: 2},
+})
+
+// Once every box is in the list:
+model.AddNoOverlap2D(boxes...)
+```
+
+Boxes may touch, but a box with a side of 0 cannot be inside another one. The
+sides can have flexible lengths. If they have conditions, the box counts only
+when the conditions of both sides hold.
+
 ## The total
 
 ```go
@@ -189,9 +211,10 @@ fmt.Println(model)
 ```
 
 This lists every variable with its name, then every constraint, both in the order
-that CP-SAT counts them, starting from 0. `AddNoOverlap` adds one constraint for
-each task and then one more. Where a variable must be 0 instead of 1, as in
-`Unless`, -1 stands for variable 0, -2 for variable 1, and so on.
+that CP-SAT counts them, starting from 0. `AddNoOverlap` and `AddCapacity` add one
+constraint for each task and then one more, and `AddNoOverlap2D` adds two for each
+box and then one more. Where a variable must be 0 instead of 1, as in `Unless`, -1
+stands for variable 0, -2 for variable 1, and so on.
 
 A task with a `LengthVar` also adds a variable named `end of a task`, and a sum
 that sets it.

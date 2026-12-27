@@ -14,6 +14,7 @@ uses [Semantic Versioning](https://semver.org/).
   a job can choose between machines.
 - `Task.LengthVar` lets the solver decide how long a task takes.
 - `Use` and `Model.AddCapacity`, which limit how much tasks use at once.
+- `Box` and `Model.AddNoOverlap2D`, which keep boxes from overlapping.
 
 ### Changed
 

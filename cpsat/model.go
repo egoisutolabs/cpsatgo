@@ -7,6 +7,7 @@ package cpsat
 
 import (
 	"math"
+	"slices"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/prototext"
@@ -282,6 +283,33 @@ func (m *Model) AddCapacity(most int64, uses ...Use) {
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_Cumulative{Cumulative: &cpmodel.CumulativeConstraintProto{
 				Capacity: &cpmodel.LinearExpressionProto{Offset: most}, Intervals: intervals, Demands: amounts,
+			}},
+		})
+	}
+}
+
+// Box is a rectangle. Its sides are tasks: X starts at the left edge and is as
+// long as the box is wide, and Y does the same from the bottom edge.
+type Box struct {
+	X, Y Task
+}
+
+// AddNoOverlap2D keeps every two of the boxes from overlapping. They may touch.
+// A box with a side of 0 cannot be inside another one. If X or Y has an OnlyIf,
+// the box is ignored unless the conditions of both hold. The sides follow the
+// same rules as the tasks of [Model.AddNoOverlap].
+func (m *Model) AddNoOverlap2D(boxes ...Box) {
+	sides := make([]Task, 2*len(boxes)) // every X, then every Y
+	for i, box := range boxes {
+		// CP-SAT 9.15 can give a wrong answer if X and Y have different conditions.
+		conditions := slices.Concat(box.X.OnlyIf, box.Y.OnlyIf)
+		box.X.OnlyIf, box.Y.OnlyIf = conditions, conditions
+		sides[i], sides[len(boxes)+i] = box.X, box.Y
+	}
+	if intervals, ok := m.addIntervals("AddNoOverlap2D", sides); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_NoOverlap_2D{NoOverlap_2D: &cpmodel.NoOverlap2DConstraintProto{
+				XIntervals: intervals[:len(boxes)], YIntervals: intervals[len(boxes):],
 			}},
 		})
 	}
