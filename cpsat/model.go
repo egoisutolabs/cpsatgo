@@ -240,18 +240,22 @@ func (m *Model) reject(reason string) {
 // Task is something that starts at Start and takes Length. It ends at
 // Start + Length, and another task may start at that moment.
 //
+// With LengthVar, which is used instead of Length, the solver decides how long
+// the task takes. Its limits cannot allow a length below 0.
+//
 // With OnlyIf, the task happens only if every condition is 1, and is ignored
 // otherwise. Sums that use its Start still apply. Each condition must be limited
 // to 0 and 1, as those from [Model.AddBool] are.
 type Task struct {
-	Start  Var
-	Length int64
-	OnlyIf []Var
+	Start     Var
+	Length    int64
+	LengthVar Var
+	OnlyIf    []Var
 }
 
 // AddNoOverlap keeps every two of the tasks from running at the same time. A
-// task with a Length of 0 cannot be inside another one. A Length below 0 is a
-// mistake.
+// task with a length of 0 cannot be inside another one. A length below 0 is a
+// mistake, and so is a task with both a Length and a LengthVar.
 func (m *Model) AddNoOverlap(tasks ...Task) {
 	conditions := make([][]int32, len(tasks))
 	for i, task := range tasks {
@@ -259,26 +263,60 @@ func (m *Model) AddNoOverlap(tasks ...Task) {
 		if !ok || !m.owns("AddNoOverlap", task.Start) {
 			return
 		}
-		if task.Length < 0 { // with OnlyIf, CP-SAT would only set a condition to 0
-			m.reject("AddNoOverlap was given a length below 0")
+		least := task.Length
+		if task.LengthVar != (Var{}) {
+			if !m.owns("AddNoOverlap", task.LengthVar) {
+				return
+			}
+			if task.Length != 0 {
+				m.reject("AddNoOverlap was given a task with both a Length and a LengthVar")
+				return
+			}
+			least, _ = m.limits(task.LengthVar)
+		}
+		if least < 0 { // with OnlyIf, CP-SAT would only set a condition to 0
+			m.reject("AddNoOverlap was given a task whose length can be below 0")
 			return
 		}
 		conditions[i] = literals
 	}
 	intervals := make([]int32, len(tasks)) // places in proto.Constraints
 	for i, task := range tasks {
-		start, once := []int32{task.Start.index}, []int64{1}
+		start := &cpmodel.LinearExpressionProto{Vars: []int32{task.Start.index}, Coeffs: []int64{1}}
+		size := &cpmodel.LinearExpressionProto{Offset: task.Length}
+		end := &cpmodel.LinearExpressionProto{Vars: start.Vars, Coeffs: start.Coeffs, Offset: task.Length}
+		if task.LengthVar != (Var{}) {
+			size = &cpmodel.LinearExpressionProto{Vars: []int32{task.LengthVar.index}, Coeffs: []int64{1}}
+			end = &cpmodel.LinearExpressionProto{Vars: []int32{m.addEnd(task).index}, Coeffs: []int64{1}}
+		}
 		intervals[i] = int32(len(m.proto.Constraints))
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			EnforcementLiteral: conditions[i],
 			Constraint: &cpmodel.ConstraintProto_Interval{Interval: &cpmodel.IntervalConstraintProto{
-				Start: &cpmodel.LinearExpressionProto{Vars: start, Coeffs: once},
-				Size:  &cpmodel.LinearExpressionProto{Offset: task.Length},
-				End:   &cpmodel.LinearExpressionProto{Vars: start, Coeffs: once, Offset: task.Length},
+				Start: start, Size: size, End: end,
 			}},
 		})
 	}
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_NoOverlap{NoOverlap: &cpmodel.NoOverlapConstraintProto{Intervals: intervals}},
 	})
+}
+
+// addEnd adds a hidden variable that is always the Start of task plus its
+// LengthVar. CP-SAT does not connect the three itself, and the end of an
+// interval can only have one variable. Its limits cannot overflow unless those of
+// the other two are too large for CP-SAT, which then rejects the model.
+func (m *Model) addEnd(task Task) Var {
+	leastStart, mostStart := m.limits(task.Start)
+	leastLength, mostLength := m.limits(task.LengthVar)
+	end := m.AddInt(leastStart+leastLength, mostStart+mostLength)
+	m.Name(end, "end of a task")
+	m.AddEqual([]Term{task.Start.Times(1), task.LengthVar.Times(1), end.Times(-1)}, 0)
+	return end
+}
+
+// limits returns the lowest and highest value that v can have.
+func (m *Model) limits(v Var) (least, most int64) {
+	domain := m.proto.Variables[v.index].Domain
+	return domain[0], domain[len(domain)-1]
 }

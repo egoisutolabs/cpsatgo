@@ -218,6 +218,9 @@ func TestInvalidModel(t *testing.T) {
 		"length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
+		"flexible length below 0": {"below 0", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), LengthVar: m.AddInt(-1, 5)})
+		}},
 		"optional length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2, OnlyIf: []cpsat.Var{m.AddBool()}})
 		}},
@@ -229,6 +232,15 @@ func TestInvalidModel(t *testing.T) {
 		}},
 		"task only if, not 0 or 1": {"enforcement literal", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: 3, OnlyIf: []cpsat.Var{m.AddInt(0, 9)}})
+		}},
+		"flexible end could overflow": {"end of a task", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 1<<62-1), LengthVar: m.AddInt(0, 1<<62-1)})
+		}},
+		"flexible end overflows int64": {"var #0 ", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, math.MaxInt64), LengthVar: m.AddInt(0, 5)})
+		}},
+		"both lengths": {"both", func(m *cpsat.Model) {
+			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: 3, LengthVar: m.AddInt(0, 5)})
 		}},
 		"sum could overflow": {"overflow", func(m *cpsat.Model) {
 			m.AddAtMost([]cpsat.Term{m.AddInt(0, 1<<40).Times(1 << 40)}, 5)
@@ -421,7 +433,12 @@ func TestExtremeNumbers(t *testing.T) {
 			case 5:
 				var tasks []cpsat.Task
 				for range r.Intn(4) {
-					task := cpsat.Task{Start: vars[r.Intn(len(vars))], Length: pick()}
+					task := cpsat.Task{Start: vars[r.Intn(len(vars))]}
+					if r.Intn(2) == 0 {
+						task.Length = pick()
+					} else {
+						task.LengthVar = vars[r.Intn(len(vars))]
+					}
 					switch r.Intn(4) {
 					case 0:
 						task.OnlyIf = []cpsat.Var{choice}
@@ -572,4 +589,42 @@ func TestOptionalTaskFromAnotherModel(t *testing.T) {
 			wantInvalid(t, m, "AddNoOverlap ")
 		})
 	}
+}
+
+// Two jobs share a machine and must both end by 7. The second takes 3, so the
+// first can take up to 4.
+func TestFlexibleLength(t *testing.T) {
+	m := cpsat.NewModel()
+	first, length, second := m.AddInt(0, 20), m.AddInt(2, 6), m.AddInt(0, 20)
+	m.AddAtMost([]cpsat.Term{first.Times(1), length.Times(1)}, 7)
+	m.AddAtMost([]cpsat.Term{second.Times(1)}, 4)
+	m.AddNoOverlap(cpsat.Task{Start: first, LengthVar: length}, cpsat.Task{Start: second, Length: 3})
+	m.Minimize([]cpsat.Term{length.Times(-1)})
+	r := solve(t, m, cpsat.Options{})
+	if value, ok := r.Value(length); r.Status() != cpsat.Optimal || r.Total() != -4 || value != 4 || !ok {
+		t.Fatalf("%v total %d, length = %d %v", r.Status(), r.Total(), value, ok)
+	}
+}
+
+// An ignored task must not limit its own start or length.
+func TestFlexibleLengthOfOptionalTask(t *testing.T) {
+	for on, want := range []int64{-29, -9} { // 20 + 9, or 0 + 9
+		m := cpsat.NewModel()
+		start, length, choice := m.AddInt(-5, 20), m.AddInt(0, 9), m.AddBool()
+		m.AddEqual([]cpsat.Term{choice.Times(1)}, int64(on))
+		m.AddNoOverlap(
+			cpsat.Task{Start: start, LengthVar: length, OnlyIf: []cpsat.Var{choice}},
+			cpsat.Task{Start: m.AddInt(9, 9), Length: 50},
+		)
+		m.Minimize([]cpsat.Term{start.Times(-1), length.Times(-1)})
+		if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != want {
+			t.Errorf("condition %d: %v %d, want %d", on, r.Status(), r.Total(), want)
+		}
+	}
+}
+
+func TestLengthFromAnotherModel(t *testing.T) {
+	m := cpsat.NewModel()
+	m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 9), LengthVar: cpsat.NewModel().AddInt(0, 5)})
+	wantInvalid(t, m, "AddNoOverlap ")
 }

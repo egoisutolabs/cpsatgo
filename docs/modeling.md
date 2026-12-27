@@ -105,6 +105,25 @@ model.AddNoOverlap(tasksB...)
 Each condition must be limited to 0 and 1. Sums that use the start of an ignored
 task still apply.
 
+## Tasks with a flexible length
+
+With `LengthVar` instead of `Length`, the solver decides how long a task takes:
+
+```go
+clean := model.AddInt(2, 6) // 2 to 6 hours
+model.AddNoOverlap(
+	cpsat.Task{Start: first, LengthVar: clean},
+	cpsat.Task{Start: second, Length: 3},
+)
+
+// Both end by 7.
+model.AddAtMost([]cpsat.Term{first.Times(1), clean.Times(1)}, 7)
+model.AddAtMost([]cpsat.Term{second.Times(1)}, 4)
+```
+
+The lowest limit of a `LengthVar` cannot be below 0. A task cannot have both a
+`Length` and a `LengthVar`.
+
 ## The total
 
 ```go
@@ -157,6 +176,9 @@ This lists every variable with its name, then every constraint, both in the orde
 that CP-SAT counts them, starting from 0. `AddNoOverlap` adds one constraint for
 each task and then one more. Where a variable must be 0 instead of 1, as in
 `Unless`, -1 stands for variable 0, -2 for variable 1, and so on.
+
+A task with a `LengthVar` also adds a variable named `end of a task`, and a sum
+that sets it.
 
 The text is for people. Its spacing can differ between builds, so do not parse it
 or compare it.

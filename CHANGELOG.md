@@ -12,6 +12,7 @@ uses [Semantic Versioning](https://semver.org/).
 - Printing a `Model` lists its variables, names and constraints.
 - `Task.OnlyIf` makes a task happen only if every one of its conditions is 1, so
   a job can choose between machines.
+- `Task.LengthVar` lets the solver decide how long a task takes.
 
 ### Changed
 
