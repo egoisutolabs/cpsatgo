@@ -153,6 +153,17 @@ func (m *Model) AddLookup(target, position Var, list ...Var) {
 	})
 }
 
+// AddOdd requires an odd number of the variables to be 1. Each must be limited
+// to 0 and 1, as those from [Model.AddBool] are. With no variables, the model has
+// no answer. For an even number, add a variable that is always 1.
+func (m *Model) AddOdd(bools ...Var) {
+	if literals, ok := m.indexes("AddOdd", bools); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_BoolXor{BoolXor: &cpmodel.BoolArgumentProto{Literals: literals}},
+		})
+	}
+}
+
 // argument returns times × target and times × each of vars, the form that most
 // of CP-SAT's arithmetic takes, or ok == false if a variable is not from m.
 func (m *Model) argument(call string, times int64, target Var, vars ...Var) (argument *cpmodel.LinearArgumentProto, ok bool) {

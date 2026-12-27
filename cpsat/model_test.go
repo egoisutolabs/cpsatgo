@@ -288,6 +288,30 @@ func TestLookup(t *testing.T) {
 	wantValues(t, m, 0, map[cpsat.Var]int64{first: 4})
 }
 
+func TestOdd(t *testing.T) {
+	for choices, want := range map[int]int64{1: -1, 2: -1, 3: -3, 4: -3} {
+		m := cpsat.NewModel()
+		vars, total := make([]cpsat.Var, choices), make([]cpsat.Term, choices)
+		for i := range vars {
+			vars[i] = m.AddBool()
+			total[i] = vars[i].Times(-1)
+		}
+		m.AddOdd(vars...)
+		m.Minimize(total)
+		wantValues(t, m, want, nil)
+	}
+
+	m := cpsat.NewModel()
+	m.AddOdd()
+	wantInfeasible(t, m, "no choices")
+
+	m = cpsat.NewModel()
+	a, b := m.AddBool(), m.AddBool()
+	m.AddOdd(a, b, m.AddInt(1, 1)) // an even number, as the guide says
+	m.Minimize([]cpsat.Term{a.Times(-3), b.Times(1)})
+	wantValues(t, m, -2, map[cpsat.Var]int64{a: 1, b: 1})
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -415,6 +439,7 @@ func TestInvalidModel(t *testing.T) {
 		"remainder, can be 0":     {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
 		"remainder, can be below": {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
 		"lookup in an empty list": {"element", func(m *cpsat.Model) { m.AddLookup(m.AddBool(), m.AddBool()) }},
+		"odd, not 0 or 1":         {"bool_xor", func(m *cpsat.Model) { m.AddOdd(m.AddInt(0, 9), m.AddBool()) }},
 		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
@@ -460,6 +485,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddQuotient":     func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), v, m.AddInt(1, 1)) },
 			"AddRemainder":    func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), v) },
 			"AddLookup":       func(m *cpsat.Model) { m.AddLookup(m.AddBool(), v, m.AddBool()) },
+			"AddOdd":          func(m *cpsat.Model) { m.AddOdd(m.AddBool(), v) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
