@@ -218,6 +218,21 @@ func TestInvalidModel(t *testing.T) {
 		"length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
+		"amount below 0": {"Demand", func(m *cpsat.Model) {
+			m.AddCapacity(4, cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: -1})
+		}},
+		"optional amount below 0": {"Demand", func(m *cpsat.Model) {
+			task := cpsat.Task{Start: m.AddInt(0, 20), Length: 3, OnlyIf: []cpsat.Var{m.AddBool()}}
+			m.AddCapacity(4, cpsat.Use{Task: task, Amount: -1})
+		}},
+		"length of a use below 0": {"AddCapacity ", func(m *cpsat.Model) {
+			m.AddCapacity(4, cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: -2}, Amount: 1})
+		}},
+		"largest capacity": {"overflow", func(m *cpsat.Model) { m.AddCapacity(math.MaxInt64) }},
+		"amounts could overflow": {"overflow", func(m *cpsat.Model) {
+			use := cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: math.MaxInt64}
+			m.AddCapacity(4, use, use)
+		}},
 		"flexible length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), LengthVar: m.AddInt(-1, 5)})
 		}},
@@ -273,6 +288,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
 			"Name":          func(m *cpsat.Model) { m.Name(v, "boxes") },
+			"AddCapacity":   func(m *cpsat.Model) { m.AddCapacity(1, cpsat.Use{Task: cpsat.Task{Start: v, Length: 1}}) },
 		} {
 			t.Run(name+"/"+call, func(t *testing.T) {
 				m := cpsat.NewModel()
@@ -447,7 +463,15 @@ func TestExtremeNumbers(t *testing.T) {
 					}
 					tasks = append(tasks, task)
 				}
-				m.AddNoOverlap(tasks...)
+				if r.Intn(2) == 0 {
+					m.AddNoOverlap(tasks...)
+					break
+				}
+				var uses []cpsat.Use
+				for _, task := range tasks {
+					uses = append(uses, cpsat.Use{Task: task, Amount: pick()})
+				}
+				m.AddCapacity(pick(), uses...)
 			}
 		}
 		if r.Intn(2) == 0 {
@@ -627,4 +651,38 @@ func TestLengthFromAnotherModel(t *testing.T) {
 	m := cpsat.NewModel()
 	m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 9), LengthVar: cpsat.NewModel().AddInt(0, 5)})
 	wantInvalid(t, m, "AddNoOverlap ")
+}
+
+func TestCapacity(t *testing.T) {
+	for name, c := range map[string]struct {
+		most    int64
+		amounts []int64
+		status  cpsat.Status
+		end     int64
+	}{
+		"two at a time":       {4, []int64{2, 2, 2, 2}, cpsat.Optimal, 6},
+		"different amounts":   {5, []int64{2, 3, 4}, cpsat.Optimal, 6},
+		"one uses too much":   {4, []int64{5}, cpsat.Infeasible, 0},
+		"using 0 never waits": {4, []int64{4, 0, 0}, cpsat.Optimal, 3},
+		"no capacity":         {0, []int64{0, 0}, cpsat.Optimal, 3},
+		"no uses":             {4, nil, cpsat.Optimal, 0},
+		"capacity below 0":    {-1, nil, cpsat.Infeasible, 0},
+		"more than enough":    {1 << 40, []int64{2, 2, 2, 2}, cpsat.Optimal, 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := cpsat.NewModel()
+			end := m.AddInt(0, 50)
+			var uses []cpsat.Use
+			for _, amount := range c.amounts {
+				start := m.AddInt(0, 20)
+				m.AddAtLeast([]cpsat.Term{end.Times(1), start.Times(-1)}, 3)
+				uses = append(uses, cpsat.Use{Task: cpsat.Task{Start: start, Length: 3}, Amount: amount})
+			}
+			m.AddCapacity(c.most, uses...)
+			m.Minimize([]cpsat.Term{end.Times(1)})
+			if r := solve(t, m, cpsat.Options{}); r.Status() != c.status || r.Total() != c.end {
+				t.Fatalf("%v %d, want %v %d", r.Status(), r.Total(), c.status, c.end)
+			}
+		})
+	}
 }

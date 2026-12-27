@@ -124,6 +124,22 @@ model.AddAtMost([]cpsat.Term{second.Times(1)}, 4)
 The lowest limit of a `LengthVar` cannot be below 0. A task cannot have both a
 `Length` and a `LengthVar`.
 
+## Tasks that share a capacity
+
+`AddCapacity` limits how much the tasks that run at the same time use in total,
+for example of five staff:
+
+```go
+model.AddCapacity(5,
+	cpsat.Use{Task: cpsat.Task{Start: unload, Length: 3}, Amount: 2},
+	cpsat.Use{Task: cpsat.Task{Start: pack, Length: 4}, Amount: 3},
+	cpsat.Use{Task: cpsat.Task{Start: load, Length: 2}, Amount: 2},
+)
+```
+
+These tasks can be optional and have flexible lengths too. An amount cannot be
+below 0. A task with an amount or a length of 0 uses nothing.
+
 ## The total
 
 ```go

@@ -13,6 +13,7 @@ uses [Semantic Versioning](https://semver.org/).
 - `Task.OnlyIf` makes a task happen only if every one of its conditions is 1, so
   a job can choose between machines.
 - `Task.LengthVar` lets the solver decide how long a task takes.
+- `Use` and `Model.AddCapacity`, which limit how much tasks use at once.
 
 ### Changed
 

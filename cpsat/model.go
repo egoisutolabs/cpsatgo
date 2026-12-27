@@ -257,30 +257,61 @@ type Task struct {
 // task with a length of 0 cannot be inside another one. A length below 0 is a
 // mistake, and so is a task with both a Length and a LengthVar.
 func (m *Model) AddNoOverlap(tasks ...Task) {
+	if intervals, ok := m.addIntervals("AddNoOverlap", tasks); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_NoOverlap{NoOverlap: &cpmodel.NoOverlapConstraintProto{Intervals: intervals}},
+		})
+	}
+}
+
+// Use is a task and how much it uses while it runs, such as staff or cranes.
+type Use struct {
+	Task   Task
+	Amount int64
+}
+
+// AddCapacity lets the tasks that run at the same time use no more than most in
+// total. A task with an Amount or a length of 0 uses nothing. CP-SAT rejects an
+// Amount below 0. With most below 0, the model has no answer.
+func (m *Model) AddCapacity(most int64, uses ...Use) {
+	tasks, amounts := make([]Task, len(uses)), make([]*cpmodel.LinearExpressionProto, len(uses))
+	for i, use := range uses {
+		tasks[i], amounts[i] = use.Task, &cpmodel.LinearExpressionProto{Offset: use.Amount}
+	}
+	if intervals, ok := m.addIntervals("AddCapacity", tasks); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_Cumulative{Cumulative: &cpmodel.CumulativeConstraintProto{
+				Capacity: &cpmodel.LinearExpressionProto{Offset: most}, Intervals: intervals, Demands: amounts,
+			}},
+		})
+	}
+}
+
+// addIntervals adds CP-SAT's form of each task and returns their places in
+// proto.Constraints. If one is bad, it adds nothing and returns ok == false.
+func (m *Model) addIntervals(call string, tasks []Task) (intervals []int32, ok bool) {
 	conditions := make([][]int32, len(tasks))
 	for i, task := range tasks {
-		literals, ok := m.indexes("AddNoOverlap", task.OnlyIf)
-		if !ok || !m.owns("AddNoOverlap", task.Start) {
-			return
+		if conditions[i], ok = m.indexes(call, task.OnlyIf); !ok || !m.owns(call, task.Start) {
+			return nil, false
 		}
 		least := task.Length
 		if task.LengthVar != (Var{}) {
-			if !m.owns("AddNoOverlap", task.LengthVar) {
-				return
+			if !m.owns(call, task.LengthVar) {
+				return nil, false
 			}
 			if task.Length != 0 {
-				m.reject("AddNoOverlap was given a task with both a Length and a LengthVar")
-				return
+				m.reject(call + " was given a task with both a Length and a LengthVar")
+				return nil, false
 			}
 			least, _ = m.limits(task.LengthVar)
 		}
 		if least < 0 { // with OnlyIf, CP-SAT would only set a condition to 0
-			m.reject("AddNoOverlap was given a task whose length can be below 0")
-			return
+			m.reject(call + " was given a task whose length can be below 0")
+			return nil, false
 		}
-		conditions[i] = literals
 	}
-	intervals := make([]int32, len(tasks)) // places in proto.Constraints
+	intervals = make([]int32, len(tasks))
 	for i, task := range tasks {
 		start := &cpmodel.LinearExpressionProto{Vars: []int32{task.Start.index}, Coeffs: []int64{1}}
 		size := &cpmodel.LinearExpressionProto{Offset: task.Length}
@@ -297,9 +328,7 @@ func (m *Model) AddNoOverlap(tasks ...Task) {
 			}},
 		})
 	}
-	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
-		Constraint: &cpmodel.ConstraintProto_NoOverlap{NoOverlap: &cpmodel.NoOverlapConstraintProto{Intervals: intervals}},
-	})
+	return intervals, true
 }
 
 // addEnd adds a hidden variable that is always the Start of task plus its
