@@ -153,6 +153,44 @@ func TestStepLimit(t *testing.T) {
 	}
 }
 
+func TestSteps(t *testing.T) {
+	t.Parallel()
+	steps := func(limit float64) float64 {
+		m, _ := hardModel()
+		return solve(t, m, cpsat.Options{StepLimit: limit}).Steps()
+	}
+	short := steps(0.1)
+	if short < 0.1 || short >= 0.12 {
+		t.Errorf("limit 0.1 took %g steps", short)
+	}
+	for range 2 {
+		if again := steps(0.1); again != short {
+			t.Errorf("limit 0.1 took %g steps, then %g", short, again)
+		}
+	}
+	if long := steps(0.5); long <= short {
+		t.Errorf("limit 0.5 took %g steps, limit 0.1 took %g", long, short)
+	}
+
+	m, _ := hardModel()
+	if r := solve(t, m, cpsat.Options{StepLimit: 1e-9}); r.Status() != cpsat.Unknown || r.Steps() <= 0 {
+		t.Errorf("%v after %g steps, want Unknown after more than 0", r.Status(), r.Steps())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	if r, err := m.Solve(ctx, cpsat.Options{}); err != context.DeadlineExceeded || r.Steps() <= 0 {
+		t.Errorf("%v, %v; want more than 0 steps and context.DeadlineExceeded", r, err)
+	}
+	if r, err := m.Solve(ctx, cpsat.Options{}); err != context.DeadlineExceeded || r.Steps() != 0 { // already ended
+		t.Errorf("%v, %v; want 0 steps and context.DeadlineExceeded", r, err)
+	}
+
+	m, _ = coverModel(rand.New(rand.NewSource(3)), 10, 60)
+	if r := solve(t, m, cpsat.Options{StepLimit: 0.5}); r.Status() != cpsat.Optimal || r.Steps() >= 0.5 {
+		t.Errorf("%v after %g steps, want Optimal in fewer than 0.5", r.Status(), r.Steps())
+	}
+}
+
 func TestTimeLimit(t *testing.T) {
 	t.Parallel()
 	m, _ := hardModel()

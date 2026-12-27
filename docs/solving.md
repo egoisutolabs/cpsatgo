@@ -49,6 +49,27 @@ result, err := model.Solve(ctx, cpsat.Options{TimeLimit: 10 * time.Second})
 instead of `TimeLimit`. A time limit can stop at a different point when the
 computer is busy.
 
+**If several solves share one limit**, give each what the ones before it left
+over. `Steps` says how much work a solve took:
+
+```go
+const limit = 0.5
+first, err := a.Solve(ctx, cpsat.Options{StepLimit: limit})
+// ...
+if left := limit - first.Steps(); left > 0 {
+	second, err := b.Solve(ctx, cpsat.Options{StepLimit: left})
+	// ...
+}
+```
+
+Check that `left` is above 0, because a solve can go slightly past its limit. A
+`StepLimit` of 0 means no limit, and a negative one is an `*InvalidOptionsError`.
+Keep one worker for this. With four, one solve can take several times its limit
+and leave nothing for the next.
+
+`Steps` can be 0 for a trivial model. Do not compare it between versions of
+OR-Tools.
+
 **If a good answer is enough**, set `GapLimit`. Proving the last few percent can
 take far longer than finding a good answer. This stops once the total is proven
 to be within 5% of the lowest:

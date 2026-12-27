@@ -33,6 +33,7 @@ type Result struct {
 	values []int64 // nil when there is no answer
 	total  int64
 	bound  int64
+	steps  float64
 }
 
 // Status says how the solve ended. Only [Optimal] and [Feasible] have an
@@ -55,3 +56,9 @@ func (r *Result) Total() int64 { return r.total }
 // the status is [Optimal]. ok is false if there is no answer, because CP-SAT
 // may then have stopped before it worked out a bound.
 func (r *Result) Bound() (bound int64, ok bool) { return r.bound, r.values != nil }
+
+// Steps returns how much work the solve took, in the same unit as
+// Options.StepLimit. It can be a little over that limit, and far over it with
+// several workers. A trivial model can take 0. Do not compare it between
+// versions of OR-Tools.
+func (r *Result) Steps() float64 { return r.steps }

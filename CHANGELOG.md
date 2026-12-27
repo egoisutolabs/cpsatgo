@@ -9,6 +9,8 @@ uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `Options.GapLimit` stops a solve once its answer is close enough to the best.
+- `Result.Steps` reports how much work a solve took, so that several solves can
+  share one `StepLimit`.
 
 ## [0.0.1] - 2026-12-27
 

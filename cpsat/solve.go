@@ -40,7 +40,7 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 		return nil, err
 	}
 
-	result := &Result{model: m}
+	result := &Result{model: m, steps: response.DeterministicTime}
 	switch response.Status {
 	case cpmodel.CpSolverStatus_UNKNOWN:
 		return result, ctx.Err()
