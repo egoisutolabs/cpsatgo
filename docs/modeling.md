@@ -114,3 +114,29 @@ never change which answers are allowed.
 
 The methods above return no errors. `Solve` reports the first mistake as an
 `*InvalidModelError`; see [Solving](solving.md#errors).
+
+CP-SAT's own errors say `var #0` for the first variable. To see which one that
+is, give it a name:
+
+```go
+boxes := model.AddInt(5, 2) // the limits are in the wrong order
+model.Name(boxes, "boxes")
+
+_, err := model.Solve(ctx, cpsat.DefaultOptions()) // ... var #0 ... name: "boxes" ...
+```
+
+A name must be valid UTF-8, and it does not change the answer.
+
+Errors about constraints still use numbers. Print the model to look them up:
+
+```go
+fmt.Println(model)
+```
+
+This lists every variable with its name, then every constraint, both in the order
+that CP-SAT counts them, starting from 0. `AddNoOverlap` adds one constraint for
+each task and then one more. Where a variable must be 0 instead of 1, as in
+`Unless`, -1 stands for variable 0, -2 for variable 1, and so on.
+
+The text is for people. Its spacing can differ between builds, so do not parse it
+or compare it.

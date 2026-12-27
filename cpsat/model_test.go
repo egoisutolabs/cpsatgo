@@ -3,6 +3,7 @@ package cpsat_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"math/rand"
 	"strings"
@@ -250,6 +251,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"Minimize":      func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
+			"Name":          func(m *cpsat.Model) { m.Name(v, "boxes") },
 		} {
 			t.Run(name+"/"+call, func(t *testing.T) {
 				m := cpsat.NewModel()
@@ -269,6 +271,73 @@ func TestVariableFromAnotherModel(t *testing.T) {
 		if _, ok := r.Value(v); ok {
 			t.Errorf("Value has a value for a variable from: %s", name)
 		}
+	}
+}
+
+func TestNames(t *testing.T) {
+	m := cpsat.NewModel()
+	v := m.AddInt(5, 2)
+	m.Name(v, "crates")
+	m.Name(v, "boxes") // replaces the first
+	wantInvalid(t, m, `name: "boxes"`)
+
+	for _, name := range []string{"\xff", "box\xc3"} {
+		m = cpsat.NewModel()
+		m.Name(m.AddBool(), name)
+		m.AddEqual([]cpsat.Term{v.Times(1)}, 1) // the first bad call is the one reported
+		wantInvalid(t, m, "UTF-8")
+	}
+}
+
+func TestNamesDoNotChangeAnswers(t *testing.T) {
+	var unnamed string
+	for kind, name := range []func(i int) string{
+		nil,
+		func(i int) string { return fmt.Sprint("choice ", 1000-i) },
+		func(int) string { return "été \"\n\x00" }, // the same for every variable
+	} {
+		m, vars := hardModel()
+		for i, v := range vars {
+			if name != nil {
+				m.Name(v, name(i))
+			}
+		}
+		r := solve(t, m, cpsat.Options{StepLimit: 0.1})
+		got := fmt.Sprint(answer(r, vars), " in ", r.Steps())
+		if name == nil {
+			unnamed = got
+		} else if r.Status() != cpsat.Feasible || got != unnamed {
+			t.Errorf("names of kind %d:\n%s\nwithout names:\n%s", kind, got, unnamed)
+		}
+	}
+}
+
+// The spacing of the text changes from build to build, so look only for parts.
+func TestPrintedNames(t *testing.T) {
+	m := cpsat.NewModel()
+	boxes, open, cut := m.AddInt(0, 41), m.AddBool(), m.AddInt(0, 52)
+	m.Name(boxes, "boxes")
+	m.Name(open, "été")
+	m.Name(cut, "cut")
+	m.AddAtLeast([]cpsat.Term{boxes.Times(17)}, 23).OnlyIf(open)
+	m.AddAtMostOne(open)
+	m.AddExactlyOne(open)
+	m.AddNoOverlap(cpsat.Task{Start: cut, Length: 36})
+	m.SuggestValue(cut, 48)
+	m.Minimize([]cpsat.Term{boxes.Times(19)})
+	text := fmt.Sprint(m)
+	for _, part := range []string{
+		`"boxes"`, `"été"`, `"cut"`, "linear", "enforcement_literal", "at_most_one", "exactly_one",
+		"interval", "no_overlap", "solution_hint", "objective", "41", "52", "17", "23", "36", "48", "19",
+	} {
+		if !strings.Contains(text, part) {
+			t.Errorf("no %s in:\n%s", part, text)
+		}
+	}
+
+	var empty cpsat.Model
+	if text := empty.String(); text != "" {
+		t.Errorf("an empty model prints %q", text)
 	}
 }
 

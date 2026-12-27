@@ -116,7 +116,7 @@ Ctrl-C is left to your program. To stop a solve with it, use a context from
 
 | Error | Cause |
 | --- | --- |
-| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `OnlyIf` or `Unless` |
+| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, a name that is not valid UTF-8, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `OnlyIf` or `Unless` |
 | `*InvalidOptionsError` | An option with a value that cannot be used |
 | `ctx.Err()` | The context ended first. This is the only error that comes with a result |
 
@@ -127,8 +127,9 @@ if errors.As(err, &invalid) {
 }
 ```
 
-When the reason comes from CP-SAT, it names variables and constraints by number,
-counting from 0 in the order they were added.
+When the reason comes from CP-SAT, it gives variables and constraints by number,
+counting from 0 in the order they were added. To find them, name the variables
+and print the model; see [Modeling](modeling.md#mistakes).
 
 ## Goroutines
 

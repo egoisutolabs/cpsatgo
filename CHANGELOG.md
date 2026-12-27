@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Model.Name` gives a variable a name, which CP-SAT's errors about it then show.
+- Printing a `Model` lists its variables, names and constraints.
+
 ## [0.1.0] - 2026-12-27
 
 ### Added

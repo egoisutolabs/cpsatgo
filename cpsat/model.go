@@ -7,6 +7,9 @@ package cpsat
 
 import (
 	"math"
+	"unicode/utf8"
+
+	"google.golang.org/protobuf/encoding/prototext"
 
 	"github.com/egoisutolabs/cpsatgo/internal/cpmodel"
 )
@@ -51,6 +54,26 @@ func (m *Model) AddInt(least, most int64) Var {
 
 // AddBool adds a variable that is 0 or 1.
 func (m *Model) AddBool() Var { return m.AddInt(0, 1) }
+
+// Name gives v a name to show in [Model.String] and in CP-SAT's errors about v.
+// It replaces any earlier name and does not change the answer. The name must be
+// valid UTF-8, and several variables may share one.
+func (m *Model) Name(v Var, name string) {
+	if !m.owns("Name", v) {
+		return
+	}
+	if !utf8.ValidString(name) { // it could not be sent to CP-SAT
+		m.reject("Name was given a name that is not valid UTF-8")
+		return
+	}
+	m.proto.Variables[v.index].Name = name
+}
+
+// String returns the model in CP-SAT's text form, for people to read. Variables
+// and constraints are listed in the order that CP-SAT's errors count them,
+// starting from 0. Do not parse or compare the text: its spacing can differ
+// between two builds of the same program.
+func (m *Model) String() string { return prototext.Format(&m.proto) }
 
 // AddEqual requires the sum of terms to be exactly amount.
 func (m *Model) AddEqual(terms []Term, amount int64) Constraint {
@@ -203,10 +226,15 @@ func (m *Model) owns(call string, v Var) bool {
 	if v.model == m {
 		return true
 	}
-	if m.firstBad == nil {
-		m.firstBad = &InvalidModelError{Reason: call + " was given a variable from another model"}
-	}
+	m.reject(call + " was given a variable from another model")
 	return false
+}
+
+// reject records a bad call for Solve to report, unless there already is one.
+func (m *Model) reject(reason string) {
+	if m.firstBad == nil {
+		m.firstBad = &InvalidModelError{Reason: reason}
+	}
 }
 
 // Task is something that starts at Start and takes Length. It ends at
