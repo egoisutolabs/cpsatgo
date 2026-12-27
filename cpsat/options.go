@@ -2,6 +2,7 @@ package cpsat
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -20,6 +21,12 @@ type Options struct {
 	// very roughly one second. Unlike TimeLimit, a busy computer cannot change
 	// the answer. The default is no limit.
 	StepLimit float64
+
+	// GapLimit stops the solve once the total is proven to be this close to the
+	// lowest, as a share of the total: 0.05 is within 5%. The status is then
+	// [Feasible], or [Optimal] if the total is also the lowest. The default is
+	// no limit.
+	GapLimit float64
 
 	// Workers is how many threads search at once. The default is 1, which is
 	// repeatable. CP-SAT's own default is every core.
@@ -47,6 +54,8 @@ func (o Options) parameters() (*satparameters.SatParameters, error) {
 		return nil, &InvalidOptionsError{fmt.Sprintf("TimeLimit is %v", o.TimeLimit)}
 	case !(o.StepLimit >= 0): // also true for NaN
 		return nil, &InvalidOptionsError{fmt.Sprintf("StepLimit is %v", o.StepLimit)}
+	case !(o.GapLimit >= 0) || math.IsInf(o.GapLimit, 1):
+		return nil, &InvalidOptionsError{fmt.Sprintf("GapLimit is %v", o.GapLimit)}
 	case o.Workers < 0 || o.Workers > maxWorkers:
 		return nil, &InvalidOptionsError{fmt.Sprintf("Workers is %d, not from 0 to %d", o.Workers, maxWorkers)}
 	case o.LinearizationLevel < -1 || o.LinearizationLevel > 2:
@@ -78,6 +87,9 @@ func (o Options) parameters() (*satparameters.SatParameters, error) {
 	}
 	if o.StepLimit > 0 {
 		p.MaxDeterministicTime = proto.Float64(o.StepLimit)
+	}
+	if o.GapLimit > 0 {
+		p.RelativeGapLimit = proto.Float64(o.GapLimit)
 	}
 	return p, nil
 }

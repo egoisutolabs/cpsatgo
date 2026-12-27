@@ -72,6 +72,9 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 	if result.status == Feasible {
 		return result, ctx.Err()
 	}
+	if result.total != result.bound { // CP-SAT calls it optimal at GapLimit too
+		result.status = Feasible
+	}
 	return result, nil // finished, even if ctx has ended since
 }
 

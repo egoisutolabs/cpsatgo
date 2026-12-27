@@ -6,6 +6,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `Options.GapLimit` stops a solve once its answer is close enough to the best.
+
 ## [0.0.1] - 2026-12-27
 
 First release.
