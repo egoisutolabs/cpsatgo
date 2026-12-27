@@ -8,6 +8,10 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `OnlyIf` and `Unless` make a sum apply only if a choice is made, or only if it
+  is not. `AddEqual`, `AddAtLeast` and `AddAtMost` now return a `Constraint`
+  to call them on.
+- `AddExactlyOne` requires exactly one of several choices.
 - `Options.GapLimit` stops a solve once its answer is close enough to the best.
 - `Result.Steps` reports how much work a solve took, so that several solves can
   share one `StepLimit`.
