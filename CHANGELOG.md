@@ -9,8 +9,9 @@ uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - `OnlyIf` and `Unless` make a sum apply only if a choice is made, or only if it
-  is not. `AddEqual`, `AddAtLeast` and `AddAtMost` now return the `Constraint`
-  they are called on.
+  is not. `AddEqual`, `AddAtLeast` and `AddAtMost` now return a `Constraint`
+  to call them on.
+- `AddExactlyOne` requires exactly one of several choices.
 
 ## [0.0.1] - 2026-12-27
 

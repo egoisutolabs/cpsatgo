@@ -82,7 +82,7 @@ Ctrl-C is left to your program. To stop a solve with it, use a context from
 
 | Error | Cause |
 | --- | --- |
-| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `OnlyIf` or `Unless` |
+| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `OnlyIf` or `Unless` |
 | `*InvalidOptionsError` | An option with a value that cannot be used |
 | `ctx.Err()` | The context ended first. This is the only error that comes with a result |
 

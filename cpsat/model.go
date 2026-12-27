@@ -117,6 +117,17 @@ func (m *Model) AddAtMostOne(bools ...Var) {
 	}
 }
 
+// AddExactlyOne requires one of the variables to be 1 and the rest to be 0. Each
+// must be limited to 0 and 1, as those from [Model.AddBool] are. With no
+// variables, the model has no answer.
+func (m *Model) AddExactlyOne(bools ...Var) {
+	if literals, ok := m.indexes("AddExactlyOne", bools); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_ExactlyOne{ExactlyOne: &cpmodel.BoolArgumentProto{Literals: literals}},
+		})
+	}
+}
+
 // Minimize sets the total to make as low as possible, replacing any earlier
 // one. To maximize, negate each Times. Without a call to Minimize, Solve looks
 // for any answer.

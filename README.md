@@ -27,8 +27,8 @@ fmt.Println(result.Status(), result.Total()) // Optimal 25
 
 ## Features
 
-- **Small.** One package with variables, sums, at-most-one constraints and a
-  total to minimize.
+- **Small.** One package with variables, sums, at-most-one and exactly-one
+  constraints, and a total to minimize.
 - **Safe.** A mistake in a model is an error from `Solve`, with the reason. A
   variable used in the wrong model is caught, which CP-SAT itself cannot do.
 - **Fits a Go service.** Solves stop on a `context.Context`, several can run at
@@ -65,9 +65,8 @@ programs.
 ## Status
 
 cpsatgo is pre-1.0 and its API may still change. It covers the basic constraints
-only. Planned next are exactly-one constraints, and stopping once an answer is
-close enough to the best. It is tested on macOS and Linux against OR-Tools 9.15
-on every push.
+only. Planned next is stopping once an answer is close enough to the best. It is
+tested on macOS and Linux against OR-Tools 9.15 on every push.
 
 ## Contributing
 

@@ -25,7 +25,7 @@ model.AddEqual([]cpsat.Term{x.Times(1), y.Times(1)}, 12)   // x + y = 12
 
 A variable may appear more than once in a sum.
 
-## At most one
+## At most one, or exactly one
 
 `AddAtMostOne` allows no more than one of its variables to be 1:
 
@@ -33,7 +33,13 @@ A variable may appear more than once in a sum.
 model.AddAtMostOne(morning, afternoon, evening)
 ```
 
-For exactly one, use `AddEqual` with a sum of 1.
+`AddExactlyOne` also rules out choosing none:
+
+```go
+model.AddExactlyOne(road, rail, air)
+```
+
+The variables of both must be limited to 0 and 1.
 
 ## If one, then the other
 
