@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-27
+
 ### Added
 
 - `OnlyIf` and `Unless` make a sum apply only if a choice is made, or only if it
