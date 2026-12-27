@@ -68,6 +68,15 @@ model.AddAtMost([]cpsat.Term{a.Times(1), b.Times(-1)}, 0)
 model.AddAtMost([]cpsat.Term{boxes.Times(1), open.Times(-40)}, 0)
 ```
 
+## All different
+
+`AddAllDifferent` gives every variable a value of its own, such as a seat for
+each person:
+
+```go
+model.AddAllDifferent(anna, ben, chloe)
+```
+
 ## Tasks that cannot overlap
 
 A task has a start, which is a variable, and a length. `AddNoOverlap` lets only

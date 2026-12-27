@@ -21,6 +21,27 @@ func solve(t *testing.T, m *cpsat.Model, o cpsat.Options) *cpsat.Result {
 	return r
 }
 
+// wantValues solves m and checks the lowest total and some of the values.
+func wantValues(t *testing.T, m *cpsat.Model, total int64, values map[cpsat.Var]int64) {
+	t.Helper()
+	r := solve(t, m, cpsat.Options{})
+	if r.Status() != cpsat.Optimal || r.Total() != total {
+		t.Errorf("%v %d, want %d", r.Status(), r.Total(), total)
+	}
+	for v, want := range values {
+		if got, ok := r.Value(v); got != want || !ok {
+			t.Errorf("a variable is %d %v, want %d", got, ok, want)
+		}
+	}
+}
+
+func wantInfeasible(t *testing.T, m *cpsat.Model, why string) {
+	t.Helper()
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Infeasible {
+		t.Errorf("%s: %v, want Infeasible", why, r.Status())
+	}
+}
+
 func wantInvalid(t *testing.T, m *cpsat.Model, reason string) {
 	t.Helper()
 	r, err := m.Solve(context.Background(), cpsat.Options{})
@@ -99,6 +120,29 @@ func TestExactlyOne(t *testing.T) {
 	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Infeasible {
 		t.Errorf("no variables: %v, want Infeasible", r.Status())
 	}
+}
+
+func TestAllDifferent(t *testing.T) {
+	m := cpsat.NewModel()
+	a, b, c := m.AddInt(0, 2), m.AddInt(0, 2), m.AddInt(0, 2)
+	m.AddAllDifferent(a, b, c)
+	m.Minimize([]cpsat.Term{a.Times(1), b.Times(2), c.Times(3)})
+	wantValues(t, m, 4, map[cpsat.Var]int64{a: 2, b: 1, c: 0})
+
+	m = cpsat.NewModel()
+	m.AddAllDifferent(m.AddInt(0, 1), m.AddInt(0, 1), m.AddInt(0, 1))
+	wantInfeasible(t, m, "three variables and two values")
+
+	m = cpsat.NewModel()
+	x := m.AddInt(0, 9)
+	m.AddAllDifferent(x, x)
+	wantInfeasible(t, m, "one variable twice")
+
+	m = cpsat.NewModel()
+	x = m.AddInt(0, 9)
+	m.AddAllDifferent()
+	m.Minimize([]cpsat.Term{x.Times(1)})
+	wantValues(t, m, 0, nil)
 }
 
 func TestOnlyIf(t *testing.T) {
@@ -241,17 +285,18 @@ func TestVariableFromAnotherModel(t *testing.T) {
 	foreign := other.AddBool()
 	for name, v := range map[string]cpsat.Var{"another model": foreign, "zero Var": {}} {
 		for call, use := range map[string]func(m *cpsat.Model){
-			"AddEqual":      func(m *cpsat.Model) { m.AddEqual([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtLeast":    func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtMost":     func(m *cpsat.Model) { m.AddAtMost([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtMostOne":  func(m *cpsat.Model) { m.AddAtMostOne(v) },
-			"AddExactlyOne": func(m *cpsat.Model) { m.AddExactlyOne(m.AddBool(), v) },
-			"OnlyIf":        func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
-			"Unless":        func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
-			"Minimize":      func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
-			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
-			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
-			"Name":          func(m *cpsat.Model) { m.Name(v, "boxes") },
+			"AddEqual":        func(m *cpsat.Model) { m.AddEqual([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtLeast":      func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtMost":       func(m *cpsat.Model) { m.AddAtMost([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtMostOne":    func(m *cpsat.Model) { m.AddAtMostOne(v) },
+			"AddExactlyOne":   func(m *cpsat.Model) { m.AddExactlyOne(m.AddBool(), v) },
+			"OnlyIf":          func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
+			"Unless":          func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
+			"AddAllDifferent": func(m *cpsat.Model) { m.AddAllDifferent(m.AddBool(), v) },
+			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
+			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
+			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
+			"Name":            func(m *cpsat.Model) { m.Name(v, "boxes") },
 		} {
 			t.Run(name+"/"+call, func(t *testing.T) {
 				m := cpsat.NewModel()

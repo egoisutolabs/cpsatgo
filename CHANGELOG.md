@@ -10,6 +10,7 @@ uses [Semantic Versioning](https://semver.org/).
 
 - `Model.Name` gives a variable a name, which CP-SAT's errors about it then show.
 - Printing a `Model` lists its variables, names and constraints.
+- `AddAllDifferent` gives every variable a different value.
 
 ## [0.1.0] - 2026-12-27
 
