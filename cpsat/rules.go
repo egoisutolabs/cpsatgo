@@ -106,6 +106,17 @@ func (m *Model) addLargest(call string, times int64, target Var, vars []Var) {
 	}
 }
 
+// AddProduct makes target equal to all the factors multiplied together. A
+// product outside the limits of target is not allowed. The product of no factors
+// is 1.
+func (m *Model) AddProduct(target Var, factors ...Var) {
+	if argument, ok := m.argument("AddProduct", 1, target, factors...); ok {
+		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
+			Constraint: &cpmodel.ConstraintProto_IntProd{IntProd: argument},
+		})
+	}
+}
+
 // argument returns times × target and times × each of vars, the form that most
 // of CP-SAT's arithmetic takes, or ok == false if a variable is not from m.
 func (m *Model) argument(call string, times int64, target Var, vars ...Var) (argument *cpmodel.LinearArgumentProto, ok bool) {

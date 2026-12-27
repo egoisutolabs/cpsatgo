@@ -16,6 +16,7 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddIntFrom` adds a variable that skips values, such as 0 or from 20 to 40.
 - `AddLargest` and `AddSmallest` set a variable to the largest or smallest of
   others.
+- `AddProduct` multiplies variables.
 
 ## [0.1.0] - 2026-12-27
 

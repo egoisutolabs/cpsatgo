@@ -228,6 +228,31 @@ func TestLargestSmallest(t *testing.T) {
 	wantInfeasible(t, m, "smallest of nothing")
 }
 
+func TestProduct(t *testing.T) {
+	m := cpsat.NewModel()
+	x, y, p := m.AddInt(0, 9), m.AddInt(0, 9), m.AddInt(0, 81)
+	m.AddEqual([]cpsat.Term{x.Times(1), y.Times(1)}, 10)
+	m.AddProduct(p, x, y)
+	m.Minimize([]cpsat.Term{p.Times(-1)})
+	wantValues(t, m, -25, map[cpsat.Var]int64{x: 5, y: 5})
+
+	m = cpsat.NewModel()
+	p = m.AddInt(-1000, 1000)
+	m.AddProduct(p, m.AddInt(3, 3), m.AddInt(4, 4), m.AddInt(5, 5))
+	wantValues(t, m, 0, map[cpsat.Var]int64{p: 60})
+
+	m = cpsat.NewModel()
+	p = m.AddInt(-1000, 1000)
+	m.AddProduct(p)
+	wantValues(t, m, 0, map[cpsat.Var]int64{p: 1})
+
+	m = cpsat.NewModel()
+	x, p = m.AddInt(0, 9), m.AddInt(0, 1000)
+	m.AddProduct(p, x, x)
+	m.Minimize([]cpsat.Term{p.Times(-1)})
+	wantValues(t, m, -81, map[cpsat.Var]int64{x: 9})
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -392,6 +417,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddForbidden":    func(m *cpsat.Model) { m.AddForbidden([]cpsat.Var{v}, []int64{1}) },
 			"AddLargest":      func(m *cpsat.Model) { m.AddLargest(m.AddBool(), v) },
 			"AddSmallest":     func(m *cpsat.Model) { m.AddSmallest(v, m.AddBool()) },
+			"AddProduct":      func(m *cpsat.Model) { m.AddProduct(m.AddBool(), v) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },

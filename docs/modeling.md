@@ -110,6 +110,15 @@ variable, the first, from others:
 | --- | --- |
 | `AddLargest(target, a, b, c)` | The largest of `a`, `b` and `c` |
 | `AddSmallest(target, a, b, c)` | The smallest of them |
+| `AddProduct(target, a, b)` | `a × b`, and any number of factors works |
+
+```go
+area := model.AddInt(0, 400) // room for the largest product
+model.AddProduct(area, width, height)
+```
+
+An answer outside the limits of `target` is not allowed, so give it enough room.
+For a fixed number, use a variable with one value, such as `model.AddInt(7, 7)`.
 
 ## Tasks that cannot overlap
 
