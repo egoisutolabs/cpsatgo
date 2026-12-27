@@ -22,6 +22,11 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddLookup` picks a value from a list by its position.
 - `AddOdd` requires an odd number of choices.
 
+### Fixed
+
+- When CP-SAT rejects a model without saying why, `InvalidModelError` now says so
+  instead of ending after the colon.
+
 ## [0.1.0] - 2026-12-27
 
 ### Added
