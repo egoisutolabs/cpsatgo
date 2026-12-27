@@ -13,6 +13,13 @@ open := model.AddBool()      // 0 or 1
 
 Every variable needs limits. Closer limits usually make the solve faster.
 
+A variable can also skip values, for example when an order is either nothing or
+from 20 to 40:
+
+```go
+order := model.AddIntFrom(cpsat.Range{Least: 0, Most: 0}, cpsat.Range{Least: 20, Most: 40})
+```
+
 ## Sums
 
 A sum is a slice of terms, and a term is a variable times a whole number:

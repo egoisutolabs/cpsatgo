@@ -169,7 +169,7 @@ func (m *Model) SuggestValue(v Var, value int64) {
 	}
 	// CP-SAT moves values too, but it rejects the two extremes of int64.
 	limits := m.proto.Variables[v.index].Domain
-	value = max(limits[0], min(value, limits[1]))
+	value = max(limits[0], min(value, limits[len(limits)-1]))
 	if place, ok := m.suggestions[v.index]; ok { // CP-SAT rejects repeats
 		m.proto.SolutionHint.Values[place] = value
 		return

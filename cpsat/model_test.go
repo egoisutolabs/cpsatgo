@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 
@@ -170,6 +171,41 @@ func TestCombinations(t *testing.T) {
 	wantValues(t, m, 0, nil)
 }
 
+func TestRanges(t *testing.T) {
+	m := cpsat.NewModel()
+	x := m.AddIntFrom(cpsat.Range{Least: 0, Most: 0}, cpsat.Range{Least: 20, Most: 40})
+	m.AddAtLeast([]cpsat.Term{x.Times(1)}, 1)
+	m.Minimize([]cpsat.Term{x.Times(1)})
+	wantValues(t, m, 20, nil)
+
+	// Each of these is 0 to 3 and 7 to 9.
+	for name, ranges := range map[string][]cpsat.Range{
+		"sorted":      {{0, 3}, {7, 9}},
+		"unsorted":    {{7, 9}, {0, 3}},
+		"overlapping": {{0, 2}, {1, 3}, {7, 9}, {8, 8}},
+		"touching":    {{2, 3}, {7, 7}, {0, 1}, {8, 9}},
+		"repeated":    {{0, 3}, {0, 3}, {7, 9}, {7, 9}},
+	} {
+		var got []int64
+		for value := range int64(12) {
+			m := cpsat.NewModel()
+			m.AddEqual([]cpsat.Term{m.AddIntFrom(ranges...).Times(1)}, value)
+			if solve(t, m, cpsat.Options{}).Status() == cpsat.Optimal {
+				got = append(got, value)
+			}
+		}
+		if want := []int64{0, 1, 2, 3, 7, 8, 9}; !slices.Equal(got, want) {
+			t.Errorf("%s: values %v, want %v", name, got, want)
+		}
+	}
+
+	given := []cpsat.Range{{5, 6}, {1, 2}}
+	cpsat.NewModel().AddIntFrom(given...)
+	if given[0].Least != 5 {
+		t.Error("the caller's ranges were changed")
+	}
+}
+
 func TestOnlyIf(t *testing.T) {
 	m := cpsat.NewModel()
 	x, rush := m.AddInt(0, 100), m.AddBool()
@@ -288,9 +324,14 @@ func TestInvalidModel(t *testing.T) {
 			m.AddForbidden([]cpsat.Var{m.AddBool()}, []int64{0, 1})
 		}},
 		"allowed, no variables": {"AddAllowed was given no variables", func(m *cpsat.Model) { m.AddAllowed(nil, nil) }},
-		"limits reversed":       {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
-		"largest int64":         {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
-		"smallest int64":        {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
+		"no ranges":             {"AddIntFrom was given no ranges", func(m *cpsat.Model) { m.SuggestValue(m.AddIntFrom(), 5) }},
+		"range reversed":        {"AddIntFrom was given a range from 5 to 2", func(m *cpsat.Model) { m.AddIntFrom(cpsat.Range{Least: 0, Most: 9}, cpsat.Range{Least: 5, Most: 2}) }},
+		"ranges at the ends of int64": {"domain", func(m *cpsat.Model) {
+			m.AddIntFrom(cpsat.Range{Least: math.MinInt64, Most: math.MaxInt64}, cpsat.Range{Least: math.MinInt64, Most: 0}, cpsat.Range{Least: math.MaxInt64, Most: math.MaxInt64})
+		}},
+		"limits reversed": {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
+		"largest int64":   {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
+		"smallest int64":  {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
 		"length below 0": {"size", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},

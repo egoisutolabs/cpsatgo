@@ -1,7 +1,9 @@
 package cpsat
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/egoisutolabs/cpsatgo/internal/cpmodel"
 )
@@ -53,6 +55,37 @@ func (m *Model) addTable(call string, vars []Var, rows [][]int64, forbidden bool
 			Exprs: expressions(indexes, 1), Values: values, Negated: forbidden,
 		}},
 	})
+}
+
+// Range is every whole number from Least to Most, both included.
+type Range struct{ Least, Most int64 }
+
+// AddIntFrom adds a variable whose value is in at least one of the ranges. They
+// may be in any order, and they may overlap.
+func (m *Model) AddIntFrom(ranges ...Range) Var {
+	if len(ranges) == 0 {
+		m.reject("AddIntFrom was given no ranges")
+		return m.AddInt(0, 0)
+	}
+	// CP-SAT wants them sorted, and apart by more than 1.
+	ranges = slices.Clone(ranges)
+	slices.SortFunc(ranges, func(a, b Range) int { return cmp.Compare(a.Least, b.Least) })
+	var domain []int64
+	for _, r := range ranges {
+		if r.Least > r.Most {
+			m.reject(fmt.Sprintf("AddIntFrom was given a range from %d to %d", r.Least, r.Most))
+			return m.AddInt(0, 0)
+		}
+		last := len(domain) - 1
+		if last < 0 || (r.Least > domain[last] && r.Least-1 > domain[last]) { // in this order, r.Least-1 cannot overflow
+			domain = append(domain, r.Least, r.Most)
+		} else {
+			domain[last] = max(domain[last], r.Most)
+		}
+	}
+	v := m.AddInt(0, 0)
+	m.proto.Variables[v.index].Domain = domain
+	return v
 }
 
 // expressions returns times × each variable.

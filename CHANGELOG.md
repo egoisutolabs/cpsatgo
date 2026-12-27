@@ -13,6 +13,7 @@ uses [Semantic Versioning](https://semver.org/).
 - `AddAllDifferent` gives every variable a different value.
 - `AddAllowed` and `AddForbidden` take a list of combinations that are the only
   ones allowed, or that are ruled out.
+- `AddIntFrom` adds a variable that skips values, such as 0 or from 20 to 40.
 
 ## [0.1.0] - 2026-12-27
 
