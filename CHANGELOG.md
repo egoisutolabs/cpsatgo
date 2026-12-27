@@ -12,6 +12,8 @@ uses [Semantic Versioning](https://semver.org/).
 - Printing a `Model` lists its variables, names and constraints.
 - `Model.Maximize` makes a total as high as possible, without negating any
   numbers.
+- `Options.Log` receives CP-SAT's own log, which helps to see why a solve is
+  slow.
 
 ## [0.1.0] - 2026-12-27
 

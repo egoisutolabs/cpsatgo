@@ -9,6 +9,7 @@ import "C"
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"unsafe"
 
@@ -39,6 +40,9 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 	response, err := solve(ctx, &m.proto, parameters)
 	if err != nil {
 		return nil, err
+	}
+	if options.Log != nil { // before the status, so that an invalid model has a log too
+		io.WriteString(options.Log, response.SolveLog)
 	}
 
 	result := &Result{model: m, steps: response.DeterministicTime}

@@ -1,9 +1,11 @@
 package cpsat_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
@@ -421,6 +423,100 @@ func TestSixAtOnce(t *testing.T) {
 		})
 	}
 	group.Wait()
+}
+
+type ending struct {
+	model   *cpsat.Model
+	vars    []cpsat.Var
+	options cpsat.Options
+	timeout time.Duration // when the context ends; 0 is never
+}
+
+func (e ending) solve(log io.Writer) (*cpsat.Result, error) {
+	ctx := context.Background()
+	if e.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, e.timeout)
+		defer cancel()
+	}
+	e.options.Log = log
+	return e.model.Solve(ctx, e.options)
+}
+
+// endings returns a solve for each way that one can end.
+func endings() map[string]ending {
+	empty, simple, impossible, invalid := cpsat.NewModel(), cpsat.NewModel(), cpsat.NewModel(), cpsat.NewModel()
+	x := simple.AddInt(0, 9)
+	simple.Maximize([]cpsat.Term{x.Times(2)})
+	impossible.AddEqual(nil, 1)
+	invalid.AddInt(5, 2)
+	hard, vars := hardModel()
+	return map[string]ending{
+		"empty model":        {model: empty},
+		"best answer":        {model: simple, vars: []cpsat.Var{x}},
+		"impossible model":   {model: impossible},
+		"invalid model":      {model: invalid},
+		"limit, no answer":   {model: hard, options: cpsat.Options{StepLimit: 1e-9}},
+		"limit, an answer":   {model: hard, vars: vars, options: cpsat.Options{StepLimit: 0.2}},
+		"stopped by context": {model: hard, timeout: 300 * time.Millisecond},
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken") }
+
+func TestLog(t *testing.T) {
+	t.Parallel()
+	for name, e := range endings() {
+		t.Run(name, func(t *testing.T) {
+			var b bytes.Buffer
+			r, err := e.solve(&b)
+			if n := strings.Count(b.String(), "Starting CP-SAT solver"); n != 1 {
+				t.Errorf("the log starts %d times, want once:\n%s", n, &b)
+			}
+			if e.timeout > 0 { // where it stops depends on the computer
+				if err != context.DeadlineExceeded {
+					t.Errorf("got %v, want context.DeadlineExceeded", err)
+				}
+				return
+			}
+			want := outcome(r, err, e.vars)
+			for writer, log := range map[string]io.Writer{"no": nil, "a broken": brokenWriter{}} {
+				r, err := e.solve(log)
+				if got := outcome(r, err, e.vars); got != want {
+					t.Errorf("with %s log:\n%s\nwith a log:\n%s", writer, got, want)
+				}
+			}
+		})
+	}
+}
+
+func outcome(r *cpsat.Result, err error, vars []cpsat.Var) string {
+	if err != nil {
+		return err.Error()
+	}
+	return fmt.Sprint(answer(r, vars), " steps ", r.Steps())
+}
+
+// CP-SAT prints past Go, so this reads the output of another copy of the test.
+func TestLogPrintsNothing(t *testing.T) {
+	t.Parallel()
+	const child = "CPSAT_TEST_LOG"
+	if os.Getenv(child) == "" {
+		c := exec.Command(os.Args[0], "-test.run=^TestLogPrintsNothing$")
+		c.Env = append(os.Environ(), child+"=1")
+		if out, err := c.CombinedOutput(); err != nil || !strings.Contains(string(out), "before\nafter\n") {
+			t.Errorf("%v, output:\n%s", err, out)
+		}
+		return
+	}
+	fmt.Println("before")
+	for _, e := range endings() {
+		e.solve(nil)
+		e.solve(io.Discard)
+	}
+	fmt.Println("after")
 }
 
 func TestNoGoroutinesLeft(t *testing.T) { // not parallel, so nothing else is running

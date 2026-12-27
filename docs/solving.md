@@ -43,9 +43,22 @@ result, err := model.Solve(ctx, cpsat.Options{TimeLimit: 10 * time.Second})
 | `Workers` | 1 | Threads for one solve |
 | `Seed` | 1 | Changes the order of the search |
 | `LinearizationLevel` | 1 | -1, 1 or 2 |
+| `Log` | none | Where to write CP-SAT's log |
 
 **If a solve is slow**, try `LinearizationLevel: 2` first when most variables are
 0 or 1. It can be many times faster. Then try more `Workers`.
+
+To see where the time goes, ask for CP-SAT's own log:
+
+```go
+var log bytes.Buffer
+result, err := model.Solve(ctx, cpsat.Options{Log: &log})
+```
+
+It shows how large the model is, how CP-SAT made it smaller, and when each better
+answer and bound was found. It is written in one piece when the solve ends, also
+when a limit or the context stopped it and when CP-SAT rejected the model. The
+answer is the same with and without it.
 
 **If you need the same answer every time**, keep one worker and use `StepLimit`
 instead of `TimeLimit`. A time limit can stop at a different point when the
@@ -138,3 +151,4 @@ and print the model; see [Modeling](modeling.md#mistakes).
 Several solves can run at once, of different models or of the same one. Do not
 change a model while it is being solved. Each solve uses `Workers` threads, so
 with many solves at once it is usually best to keep one worker each.
+They must not share a `Log` unless it can be written to from several goroutines.
