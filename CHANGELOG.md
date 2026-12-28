@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-28
+
 ### Added
 
 - `Model.Name` gives a variable a name, which CP-SAT's errors about it then show.
@@ -34,8 +36,9 @@ uses [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- `Task` has new fields, so it can no longer be compared with `==`, and
-  `Task{start, 3}` must be written with field names.
+- `Task` has new fields, so it can no longer be compared with `==` or used as a
+  map key, and `Task{start, 3}` must be written with field names. `Options` has a
+  new field too, so it also needs field names.
 
 ### Fixed
 
