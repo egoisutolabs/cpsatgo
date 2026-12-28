@@ -1265,3 +1265,22 @@ func TestOptionalBoxesWithFlexibleLength(t *testing.T) {
 		t.Fatal(r.Status(), r.Total())
 	}
 }
+
+// Both optional tasks can be ignored. CP-SAT 9.15 says that this has no answer
+// if it is given these tasks of length 1 as they are.
+func TestCapacityOptionalTasksOfLengthOne(t *testing.T) {
+	m := cpsat.NewModel()
+	start, choice := m.AddInt(-1, 0), m.AddBool()
+	task := func(onlyIf ...cpsat.Var) cpsat.Task {
+		return cpsat.Task{Start: start, LengthVar: m.AddInt(1, 1), OnlyIf: onlyIf}
+	}
+	m.AddCapacity(1,
+		cpsat.Use{Task: task(choice), Amount: 1},
+		cpsat.Use{Task: task(choice), Amount: 4},
+		cpsat.Use{Task: task(), Amount: 1},
+	)
+	m.Maximize([]cpsat.Term{choice.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 0 {
+		t.Fatal(r.Status(), r.Total())
+	}
+}
