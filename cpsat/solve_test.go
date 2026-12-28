@@ -757,7 +757,9 @@ func TestSolveManyLimits(t *testing.T) {
 	const wait = 300 * time.Millisecond
 	start := time.Now()
 	answers, all, err = wide.SolveMany(ctx, cpsat.Options{TimeLimit: wait}, math.MaxInt)
-	if took := time.Since(start); err != nil || all || len(answers) < 2 || took < wait || took > 10*wait {
+	// After a pause, CP-SAT stops early enough to leave room for another one as
+	// long. On a busy computer that can be up to half the time too soon.
+	if took := time.Since(start); err != nil || all || len(answers) < 2 || took < wait/2 || took > 10*wait {
 		t.Errorf("TimeLimit: %d answers after %v, all %v, %v", len(answers), took, all, err)
 	}
 	ctx, cancel := context.WithTimeout(ctx, wait)
