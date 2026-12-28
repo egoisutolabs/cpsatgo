@@ -11,6 +11,13 @@ uses [Semantic Versioning](https://semver.org/).
 - An example that plans who is on call, also at the top of the README.
 - The installation guide shows how to run a program in a container.
 
+### Fixed
+
+- `AddNoOverlap2D` could say `Infeasible` when there was an answer, or call an
+  answer `Optimal` when there was a better one. This is a mistake in CP-SAT 9.15
+  when some boxes have conditions and some have a `LengthVar`. Such models can now
+  take longer to solve.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

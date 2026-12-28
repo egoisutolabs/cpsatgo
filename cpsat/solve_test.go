@@ -711,6 +711,33 @@ func TestSolveManyFindsAll(t *testing.T) {
 	}
 }
 
+// The variables that AddNoOverlap2D adds for optional boxes must not make the
+// same answer count twice, also while a box is ignored.
+func TestSolveManyOptionalBoxes(t *testing.T) {
+	m := cpsat.NewModel()
+	x, width, load, insured := m.AddInt(0, 2), m.AddInt(1, 2), m.AddBool(), m.AddBool()
+	m.AddNoOverlap2D(
+		cpsat.Box{
+			X: cpsat.Task{Start: x, LengthVar: width, OnlyIf: []cpsat.Var{load}},
+			Y: cpsat.Task{Start: m.AddInt(0, 0), Length: 1, OnlyIf: []cpsat.Var{insured}},
+		},
+		cpsat.Box{X: cpsat.Task{Start: m.AddInt(1, 1), Length: 1}, Y: cpsat.Task{Start: m.AddInt(0, 0), Length: 1}},
+	)
+	answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, 100)
+	// All 3 × 2 places and widths while the box is ignored, which is 3 of 4 ways to
+	// set the conditions. If it counts, only 0 + 1, 2 + 1 and 2 + 2 are free.
+	if len(answers) != 3*6+3 || !all || err != nil {
+		t.Fatalf("%d answers, all %v, %v; want 21", len(answers), all, err)
+	}
+	seen := map[string]bool{}
+	for _, r := range answers {
+		seen[answer(r, []cpsat.Var{x, width, load, insured})] = true
+	}
+	if len(seen) != len(answers) {
+		t.Errorf("only %d of the %d answers are different", len(seen), len(answers))
+	}
+}
+
 func TestSolveManyWithoutChoice(t *testing.T) {
 	m := cpsat.NewModel()
 	for _, most := range []int{1, 5} {

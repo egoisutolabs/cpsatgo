@@ -1277,6 +1277,108 @@ func TestOptionalBoxesWithFlexibleLength(t *testing.T) {
 	}
 }
 
+// Both crates would be in the same place, so the answer is to load neither. If
+// CP-SAT 9.15 gets the boxes as they are, it says that there is no answer.
+func TestBoxLengthFromCondition(t *testing.T) {
+	for _, wide := range []int64{1, 3} {
+		m := cpsat.NewModel()
+		load := m.AddBool()
+		x, y, width := m.AddInt(0, 1), m.AddInt(0, 0), load
+		if wide > 1 {
+			width = m.AddInt(0, wide)
+			m.AddEqual([]cpsat.Term{width.Times(1), load.Times(-wide)}, 0)
+		}
+		crate := cpsat.Box{
+			X: cpsat.Task{Start: x, LengthVar: width, OnlyIf: []cpsat.Var{load}},
+			Y: cpsat.Task{Start: y, Length: 2},
+		}
+		m.AddNoOverlap2D(crate, crate)
+		wantValues(t, m, 0, map[cpsat.Var]int64{load: 0})
+	}
+}
+
+// Starts, lengths and conditions come from the same few variables. CP-SAT 9.15
+// gets about 1 of 15 such models wrong if it gets the boxes as they are. Compare
+// each lowest total with a search through every answer.
+func TestBoxesWithSharedVariables(t *testing.T) {
+	limits := [4][2]int64{{0, 1}, {0, 1}, {0, 2}, {-1, 1}}
+	type side struct {
+		start, length, condition int   // places in limits, or -1 for none
+		fixed                    int64 // the length if there is no variable for it
+	}
+	for seed := range int64(4) {
+		t.Run(fmt.Sprint("seed ", seed), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewSource(seed))
+			for i := range 800 {
+				m := cpsat.NewModel()
+				var vars []cpsat.Var
+				var total []cpsat.Term
+				for _, limit := range limits {
+					v := m.AddInt(limit[0], limit[1])
+					vars, total = append(vars, v), append(total, v.Times(int64(r.Intn(21)-10)))
+				}
+				randomSide := func() (side, cpsat.Task) {
+					s := side{start: r.Intn(4), length: r.Intn(3), condition: r.Intn(3) - 1}
+					task := cpsat.Task{Start: vars[s.start]}
+					if r.Intn(2) == 0 {
+						s.length, s.fixed = -1, int64(r.Intn(4))
+						task.Length = s.fixed
+					} else {
+						task.LengthVar = vars[s.length]
+					}
+					if s.condition >= 0 {
+						task.OnlyIf = []cpsat.Var{vars[s.condition]}
+					}
+					return s, task
+				}
+				var sides [][2]side
+				var boxes []cpsat.Box
+				for range r.Intn(3) + 2 {
+					x, taskX := randomSide()
+					y, taskY := randomSide()
+					sides, boxes = append(sides, [2]side{x, y}), append(boxes, cpsat.Box{X: taskX, Y: taskY})
+				}
+				m.AddNoOverlap2D(boxes...)
+				m.Minimize(total)
+
+				var x [4]int64
+				counts := func(box [2]side) bool {
+					return (box[0].condition < 0 || x[box[0].condition] == 1) && (box[1].condition < 0 || x[box[1].condition] == 1)
+				}
+				end := func(s side) int64 {
+					if s.length < 0 {
+						return x[s.start] + s.fixed
+					}
+					return x[s.start] + x[s.length]
+				}
+				overlap := func(a, b side) bool { return end(a) > x[b.start] && end(b) > x[a.start] }
+				want, lowest := cpsat.Infeasible, int64(0)
+				for code := range 2 * 2 * 3 * 3 {
+					x = [4]int64{int64(code % 2), int64(code / 2 % 2), int64(code / 4 % 3), int64(code/12) - 1}
+					fits, sum := true, int64(0)
+					for j, a := range sides {
+						for _, b := range sides[:j] {
+							if counts(a) && counts(b) && overlap(a[0], b[0]) && overlap(a[1], b[1]) {
+								fits = false
+							}
+						}
+					}
+					for j, term := range total {
+						sum += x[j] * term.Times
+					}
+					if fits && (want == cpsat.Infeasible || sum < lowest) {
+						want, lowest = cpsat.Optimal, sum
+					}
+				}
+				if got := solve(t, m, cpsat.Options{}); got.Status() != want || got.Total() != lowest {
+					t.Errorf("model %d: %v %d, want %v %d", i, got.Status(), got.Total(), want, lowest)
+				}
+			}
+		})
+	}
+}
+
 // Both optional tasks can be ignored. CP-SAT 9.15 says that this has no answer
 // if it is given these tasks of length 1 as they are.
 func TestCapacityOptionalTasksOfLengthOne(t *testing.T) {

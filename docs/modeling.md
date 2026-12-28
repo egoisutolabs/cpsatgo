@@ -296,8 +296,14 @@ stands for variable 0, -2 for variable 1, and so on. `AddSmallest` is listed as
 numbers of the total are negated and followed by `scaling_factor: -1`.
 
 A task with a `LengthVar` also adds a variable named `end of a task`, and a sum
-that sets it. `AddCapacity` lists its times doubled if an optional task can have
-length 1, which avoids a mistake in CP-SAT and does not change the answer.
+that sets it.
+
+Two more things avoid mistakes in CP-SAT and do not change the answer.
+`AddCapacity` lists its times doubled if an optional task can have length 1. If
+any box has a `LengthVar`, `AddNoOverlap2D` lists the optional boxes without their
+conditions. It adds variables named `left edge of a box` and `width of a box`, and
+sums that move the box to the right of all others, with width 0, when it does not
+count.
 
 The text is for people. Its spacing can differ between builds, so do not parse it
 or compare it.

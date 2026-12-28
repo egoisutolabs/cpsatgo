@@ -364,12 +364,54 @@ func (m *Model) AddNoOverlap2D(boxes ...Box) {
 	if !m.checkArea("AddNoOverlap2D", m.span(sides[:len(boxes)])*m.span(sides[len(boxes):]), filled) {
 		return
 	}
+	// CP-SAT 9.15 can also give a wrong answer if some boxes are optional and a
+	// side has a flexible length. Then those that do not count are moved to the
+	// right of all others instead.
+	if slices.ContainsFunc(sides, func(side Task) bool { return side.LengthVar != (Var{}) }) {
+		last := int64(math.MinInt64) // the highest right edge that a box can have
+		for _, box := range boxes {
+			_, start := m.limits(box.X.Start)
+			_, width := m.lengths(box.X)
+			last = max(last, start+width)
+		}
+		for i := range boxes {
+			if x, y := &sides[i], &sides[len(boxes)+i]; len(x.OnlyIf) > 0 {
+				*x = m.moveUnless(*x, last)
+				y.OnlyIf = nil
+			}
+		}
+	}
 	intervals := m.addIntervals(sides, 1)
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_NoOverlap_2D{NoOverlap_2D: &cpmodel.NoOverlap2DConstraintProto{
 			XIntervals: intervals[:len(boxes)], YIntervals: intervals[len(boxes):],
 		}},
 	})
+}
+
+// moveUnless returns a task without conditions. It is the same as the one given
+// if every condition of that is 1. If not, it starts at place and has length 0.
+//
+// It uses two hidden variables. They never have a choice, or SolveMany would
+// count their values as different answers.
+func (m *Model) moveUnless(task Task, place int64) Task {
+	least, _ := m.limits(task.Start)
+	_, most := m.lengths(task)
+	start, length := m.AddInt(least, place), m.AddInt(0, most)
+	m.Name(start, "left edge of a box")
+	m.Name(length, "width of a box")
+
+	m.AddEqual([]Term{start.Times(1), task.Start.Times(-1)}, 0).OnlyIf(task.OnlyIf...)
+	width := []Term{length.Times(1)}
+	if task.LengthVar != (Var{}) { // then Length is 0
+		width = append(width, task.LengthVar.Times(-1))
+	}
+	m.AddEqual(width, task.Length).OnlyIf(task.OnlyIf...)
+	for _, condition := range task.OnlyIf {
+		m.AddEqual([]Term{start.Times(1)}, place).Unless(condition)
+		m.AddEqual([]Term{length.Times(1)}, 0).Unless(condition)
+	}
+	return Task{Start: start, LengthVar: length}
 }
 
 // checkTasks reports whether every task can be used, and records a bad call if
