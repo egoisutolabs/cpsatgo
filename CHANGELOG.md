@@ -9,6 +9,7 @@ uses [Semantic Versioning](https://semver.org/).
 ### Added
 
 - An example that plans who is on call, also at the top of the README.
+- The installation guide shows how to run a program in a container.
 
 ## [0.2.0] - 2026-12-28
 

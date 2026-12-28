@@ -1,7 +1,7 @@
 # cpsatgo documentation
 
 1. [Installation](installation.md): OR-Tools on macOS and Linux, custom
-   locations, build errors.
+   locations, containers, build errors.
 2. [Modeling](modeling.md): variables, constraints, the total, starting answers.
 3. [Solving](solving.md): statuses, options, stopping, several answers, errors,
    goroutines.
