@@ -21,6 +21,11 @@ uses [Semantic Versioning](https://semver.org/).
   rounding as Go.
 - `AddLookup` picks a value from a list by its position.
 - `AddOdd` requires an odd number of choices.
+- `Model.Maximize` makes a total as high as possible, without negating any
+  numbers.
+- `Options.Log` receives CP-SAT's own log, which helps to see why a solve is
+  slow.
+- `Model.SolveMany` returns the best few answers instead of one.
 
 ### Fixed
 

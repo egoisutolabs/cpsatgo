@@ -28,7 +28,7 @@ fmt.Println(result.Status(), result.Total()) // Optimal 25
 ## Features
 
 - **Small.** One package with variables, sums, at-most-one and exactly-one
-  constraints, and a total to minimize.
+  constraints, and a total to minimize or maximize.
 - **Safe.** A mistake in a model is an error from `Solve`, with the reason. A
   variable used in the wrong model is caught, which CP-SAT itself cannot do.
 - **Fits a Go service.** Solves stop on a `context.Context`, several can run at
@@ -56,7 +56,7 @@ build errors are covered in the [installation guide](docs/installation.md).
 | --- | --- |
 | [Installation](docs/installation.md) | macOS, Linux, custom locations, build errors |
 | [Modeling](docs/modeling.md) | Variables, constraints, the total, starting answers |
-| [Solving](docs/solving.md) | Statuses, options, stopping, errors, goroutines |
+| [Solving](docs/solving.md) | Statuses, options, stopping, several answers, errors, goroutines |
 
 The [API reference](https://pkg.go.dev/github.com/egoisutolabs/cpsatgo/cpsat)
 documents every method, and [`examples/`](examples/README.md) has four complete

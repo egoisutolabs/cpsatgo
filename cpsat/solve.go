@@ -9,6 +9,7 @@ import "C"
 import (
 	"context"
 	"fmt"
+	"io"
 	"math"
 	"unsafe"
 
@@ -18,7 +19,8 @@ import (
 	"github.com/egoisutolabs/cpsatgo/internal/satparameters"
 )
 
-// Solve looks for the answer with the lowest total.
+// Solve looks for the answer with the lowest total, or with the highest after
+// [Model.Maximize].
 //
 // Finding no answer is a [Status] and not an error. The errors are
 // *[InvalidModelError], *[InvalidOptionsError], and ctx.Err() if ctx ends
@@ -38,6 +40,9 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 	response, err := solve(ctx, &m.proto, parameters)
 	if err != nil {
 		return nil, err
+	}
+	if options.Log != nil { // before the status, so that an invalid model has a log too
+		io.WriteString(options.Log, response.SolveLog)
 	}
 
 	result := &Result{model: m, steps: response.DeterministicTime}
@@ -73,6 +78,9 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 		result.total += m.proto.Objective.Coeffs[i] * result.values[v]
 	}
 	result.bound = response.InnerObjectiveLowerBound
+	if m.proto.GetObjective().GetScalingFactor() < 0 { // set by Maximize
+		result.total, result.bound = -result.total, -result.bound
+	}
 	if result.status == Feasible {
 		return result, ctx.Err()
 	}

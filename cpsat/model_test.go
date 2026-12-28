@@ -514,6 +514,67 @@ func TestMinimizeAgain(t *testing.T) {
 	}
 }
 
+func TestMaximize(t *testing.T) {
+	m := cpsat.NewModel()
+	x, y := m.AddInt(0, 1000), m.AddInt(0, 1000)
+	m.AddAtMost([]cpsat.Term{x.Times(2), y.Times(1)}, 100)
+	m.AddAtMost([]cpsat.Term{x.Times(1), y.Times(2)}, 80)
+	terms := []cpsat.Term{x.Times(3), y.Times(4)}
+	m.Maximize(terms)
+	r := solve(t, m, cpsat.Options{})
+	bound, ok := r.Bound()
+	if r.Status() != cpsat.Optimal || r.Total() != 200 || bound != 200 || !ok {
+		t.Errorf("%v, total %d, bound %d %v; want Optimal, 200, 200", r.Status(), r.Total(), bound, ok)
+	}
+	xValue, _ := r.Value(x)
+	yValue, _ := r.Value(y)
+	if xValue != 40 || yValue != 20 {
+		t.Errorf("x = %d, y = %d; want 40 and 20", xValue, yValue)
+	}
+	if terms[0] != x.Times(3) || terms[1] != y.Times(4) {
+		t.Errorf("the caller's terms are now %v", terms)
+	}
+}
+
+func TestMaximizeSmallestInt64(t *testing.T) {
+	m := cpsat.NewModel()
+	x := m.AddInt(0, 1)
+	m.Maximize([]cpsat.Term{x.Times(1), x.Times(math.MinInt64)})
+	m.Maximize([]cpsat.Term{x.Times(1)}) // does not undo the mistake
+	wantInvalid(t, m, "Maximize ")
+
+	m = cpsat.NewModel()
+	m.Minimize([]cpsat.Term{m.AddInt(0, 1).Times(math.MinInt64)})
+	wantInvalid(t, m, "overflow") // CP-SAT's own reason, as before
+
+	m = cpsat.NewModel()
+	x = m.AddInt(0, 1)
+	m.Maximize([]cpsat.Term{x.Times(math.MinInt64/2 + 1)}) // CP-SAT's own limit
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 0 {
+		t.Error(r.Status(), r.Total())
+	}
+}
+
+// The last call decides the total and its direction.
+func TestMinimizeAndMaximize(t *testing.T) {
+	m := cpsat.NewModel()
+	x := m.AddInt(3, 9)
+	twice, thrice := []cpsat.Term{x.Times(2)}, []cpsat.Term{x.Times(3)}
+	for i, c := range []struct {
+		set   func([]cpsat.Term)
+		terms []cpsat.Term
+		want  int64
+	}{
+		{m.Minimize, twice, 6}, {m.Maximize, twice, 18}, {m.Maximize, thrice, 27}, {m.Minimize, thrice, 9}, {m.Maximize, nil, 0},
+	} {
+		c.set(c.terms)
+		r := solve(t, m, cpsat.Options{})
+		if bound, ok := r.Bound(); r.Status() != cpsat.Optimal || r.Total() != c.want || bound != c.want || !ok {
+			t.Errorf("call %d: %v, total %d, bound %d %v; want %d", i, r.Status(), r.Total(), bound, ok, c.want)
+		}
+	}
+}
+
 func TestInvalidModel(t *testing.T) {
 	for name, c := range map[string]struct {
 		reason string
@@ -590,6 +651,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 			"AddLookup":       func(m *cpsat.Model) { m.AddLookup(m.AddBool(), v, m.AddBool()) },
 			"AddOdd":          func(m *cpsat.Model) { m.AddOdd(m.AddBool(), v) },
 			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
+			"Maximize":        func(m *cpsat.Model) { m.Maximize([]cpsat.Term{v.Times(1)}) },
 			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
 			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
 			"Name":            func(m *cpsat.Model) { m.Name(v, "boxes") },
@@ -787,8 +849,13 @@ func TestExtremeNumbers(t *testing.T) {
 				addRandomRule(r, m, vars, pick)
 			}
 		}
-		if r.Intn(2) == 0 {
+		sign := int64(1) // -1 when a higher total is better
+		switch r.Intn(4) {
+		case 0:
 			m.Minimize(sum())
+		case 1:
+			m.Maximize(sum())
+			sign = -1
 		}
 		m.SuggestValue(vars[0], pick())
 		result, err := m.Solve(context.Background(), cpsat.Options{StepLimit: 0.05, TimeLimit: time.Second})
@@ -800,8 +867,8 @@ func TestExtremeNumbers(t *testing.T) {
 			t.Fatal(err)
 		default:
 			solved++
-			if bound, ok := result.Bound(); ok && bound > result.Total() {
-				t.Fatalf("bound %d is above total %d", bound, result.Total())
+			if bound, ok := result.Bound(); ok && sign*bound > sign*result.Total() {
+				t.Fatalf("bound %d is worse than total %d", bound, result.Total())
 			}
 		}
 	}

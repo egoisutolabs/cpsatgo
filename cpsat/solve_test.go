@@ -1,15 +1,18 @@
 package cpsat_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand"
 	"os"
 	"os/exec"
 	"os/signal"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -226,6 +229,34 @@ func TestGapLimit(t *testing.T) {
 	}
 }
 
+func TestMaximizeStoppedEarly(t *testing.T) {
+	t.Parallel()
+	m, vars := hardModel()
+	total := make([]cpsat.Term, len(vars))
+	for i, v := range vars {
+		total[i] = v.Times(int64(300 + 37*i%500))
+	}
+	m.Maximize(total)
+	for _, o := range []cpsat.Options{{StepLimit: 0.1}, {StepLimit: 0.5}, {GapLimit: 0.05}, {StepLimit: 0.5, Workers: 2}} {
+		r := solve(t, m, o)
+		bound, ok := r.Bound()
+		if r.Status() != cpsat.Feasible || !ok || r.Total() <= 0 || r.Total() > bound {
+			t.Errorf("%+v: %v, total %d, bound %d %v; want Feasible and 0 < total <= bound", o, r.Status(), r.Total(), bound, ok)
+		}
+		if gap := float64(bound - r.Total()); o.GapLimit > 0 && gap > o.GapLimit*float64(r.Total()) {
+			t.Errorf("%+v: total %d and bound %d are too far apart", o, r.Total(), bound)
+		}
+		var sum int64
+		for i, v := range vars {
+			value, _ := r.Value(v)
+			sum += value * total[i].Times
+		}
+		if sum != r.Total() {
+			t.Errorf("%+v: the values add up to %d, not %d", o, sum, r.Total())
+		}
+	}
+}
+
 // endsDuring is a context that has ended by the second time it is asked, but
 // never stops the solve.
 type endsDuring struct {
@@ -395,6 +426,103 @@ func TestSixAtOnce(t *testing.T) {
 	group.Wait()
 }
 
+type ending struct {
+	model   *cpsat.Model
+	vars    []cpsat.Var
+	options cpsat.Options
+	timeout time.Duration // when the context ends; 0 is never
+}
+
+func (e ending) solve(log io.Writer) (*cpsat.Result, error) {
+	ctx := context.Background()
+	if e.timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, e.timeout)
+		defer cancel()
+	}
+	e.options.Log = log
+	return e.model.Solve(ctx, e.options)
+}
+
+// endings returns a solve for each way that one can end.
+func endings() map[string]ending {
+	empty, simple, impossible, invalid := cpsat.NewModel(), cpsat.NewModel(), cpsat.NewModel(), cpsat.NewModel()
+	x := simple.AddInt(0, 9)
+	simple.Maximize([]cpsat.Term{x.Times(2)})
+	impossible.AddEqual(nil, 1)
+	invalid.AddInt(5, 2)
+	hard, vars := hardModel()
+	return map[string]ending{
+		"empty model":        {model: empty},
+		"best answer":        {model: simple, vars: []cpsat.Var{x}},
+		"impossible model":   {model: impossible},
+		"invalid model":      {model: invalid},
+		"limit, no answer":   {model: hard, options: cpsat.Options{StepLimit: 1e-9}},
+		"limit, an answer":   {model: hard, vars: vars, options: cpsat.Options{StepLimit: 0.2}},
+		"stopped by context": {model: hard, timeout: 300 * time.Millisecond},
+	}
+}
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, errors.New("broken") }
+
+func TestLog(t *testing.T) {
+	t.Parallel()
+	for name, e := range endings() {
+		t.Run(name, func(t *testing.T) {
+			var b bytes.Buffer
+			r, err := e.solve(&b)
+			if n := strings.Count(b.String(), "Starting CP-SAT solver"); n != 1 {
+				t.Errorf("the log starts %d times, want once:\n%s", n, &b)
+			}
+			if e.timeout > 0 { // where it stops depends on the computer
+				if err != context.DeadlineExceeded {
+					t.Errorf("got %v, want context.DeadlineExceeded", err)
+				}
+				return
+			}
+			if name == "best answer" && !strings.Contains(b.String(), "objective: 18\n") {
+				t.Errorf("the log does not show the total, 18:\n%s", &b)
+			}
+			want := outcome(r, err, e.vars)
+			for writer, log := range map[string]io.Writer{"no": nil, "a broken": brokenWriter{}} {
+				r, err := e.solve(log)
+				if got := outcome(r, err, e.vars); got != want {
+					t.Errorf("with %s log:\n%s\nwith a log:\n%s", writer, got, want)
+				}
+			}
+		})
+	}
+}
+
+func outcome(r *cpsat.Result, err error, vars []cpsat.Var) string {
+	if err != nil {
+		return err.Error()
+	}
+	return fmt.Sprint(answer(r, vars), " steps ", r.Steps())
+}
+
+// CP-SAT prints past Go, so this reads the output of another copy of the test.
+func TestLogPrintsNothing(t *testing.T) {
+	t.Parallel()
+	const child = "CPSAT_TEST_LOG"
+	if os.Getenv(child) == "" {
+		c := exec.Command(os.Args[0], "-test.run=^TestLogPrintsNothing$")
+		c.Env = append(os.Environ(), child+"=1")
+		if out, err := c.CombinedOutput(); err != nil || !strings.Contains(string(out), "before\nafter\n") {
+			t.Errorf("%v, output:\n%s", err, out)
+		}
+		return
+	}
+	fmt.Println("before")
+	for _, e := range endings() {
+		e.solve(nil)
+		e.solve(io.Discard)
+	}
+	fmt.Println("after")
+}
+
 func TestNoGoroutinesLeft(t *testing.T) { // not parallel, so nothing else is running
 	m, _ := coverModel(rand.New(rand.NewSource(1)), 6, 15)
 	before := runtime.NumGoroutine()
@@ -429,4 +557,280 @@ func TestInterrupt(t *testing.T) {
 	default:
 		fmt.Println("no interrupt seen")
 	}
+}
+
+func totals(answers []*cpsat.Result) (totals []int64) {
+	for _, r := range answers {
+		totals = append(totals, r.Total())
+	}
+	return totals
+}
+
+// planModel picks exactly one of four plans, which cost 5, 3, 4 and 3.
+func planModel() (m *cpsat.Model, plans []cpsat.Var, cost []cpsat.Term) {
+	m = cpsat.NewModel()
+	for _, c := range []int64{5, 3, 4, 3} {
+		plan := m.AddBool()
+		plans, cost = append(plans, plan), append(cost, plan.Times(c))
+	}
+	m.AddExactlyOne(plans...)
+	m.Minimize(cost)
+	return m, plans, cost
+}
+
+func TestSolveMany(t *testing.T) {
+	m, plans, cost := planModel()
+	before := m.String()
+	for _, c := range []struct {
+		most     int
+		maximize bool
+		want     []int64
+		all      bool
+	}{
+		{3, false, []int64{3, 3, 4}, false},
+		{10, false, []int64{3, 3, 4, 5}, true},
+		{4, false, []int64{3, 3, 4, 5}, false}, // it has not checked that there is no fifth
+		{1, false, []int64{3}, false},
+		{10, true, []int64{5, 4, 3, 3}, true},
+	} {
+		if c.maximize {
+			m.Maximize(cost)
+			before = m.String()
+		}
+		answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, c.most)
+		if err != nil || all != c.all || !slices.Equal(totals(answers), c.want) {
+			t.Fatalf("most %d: totals %v, all %v, %v; want %v, %v", c.most, totals(answers), all, err, c.want, c.all)
+		}
+		seen := map[string]bool{}
+		for i, r := range answers {
+			seen[answer(r, plans)] = true
+			if bound, ok := r.Bound(); r.Status() != cpsat.Optimal || bound != r.Total() || !ok {
+				t.Errorf("most %d, answer %d: %v, total %d, bound %d %v", c.most, i, r.Status(), r.Total(), bound, ok)
+			}
+		}
+		if len(seen) != len(answers) {
+			t.Errorf("most %d: some of the %d answers are the same", c.most, len(answers))
+		}
+		if first := solve(t, m, cpsat.Options{}); answer(first, plans) != answer(answers[0], plans) {
+			t.Errorf("most %d: the first answer is not the one from Solve", c.most)
+		}
+		if after := m.String(); after != before {
+			t.Errorf("most %d: the model was\n%s\nand is now\n%s", c.most, before, after)
+		}
+	}
+}
+
+func TestSolveManyWideVariable(t *testing.T) {
+	m := cpsat.NewModel()
+	x := m.AddInt(0, 1<<40)
+	start := time.Now()
+	answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, 3)
+	if took := time.Since(start); err != nil || all || len(answers) != 3 || took > time.Second {
+		t.Fatalf("%d answers, all %v, %v after %v", len(answers), all, err, took)
+	}
+	seen := map[int64]bool{}
+	for _, r := range answers {
+		value, ok := r.Value(x)
+		if !ok || seen[value] {
+			t.Errorf("x = %d %v is missing or repeated", value, ok)
+		}
+		seen[value] = true
+	}
+}
+
+// Compares with a list of every answer, made without CP-SAT.
+func TestSolveManyFindsAll(t *testing.T) {
+	t.Parallel()
+	r := rand.New(rand.NewSource(5))
+	for try := range 60 {
+		m := cpsat.NewModel()
+		vars, sizes := make([]cpsat.Var, 3), make([]int64, 3)
+		sum, total := make([]cpsat.Term, 3), make([]cpsat.Term, 3)
+		for i := range vars {
+			sizes[i] = int64(r.Intn(3) + 1)
+			vars[i] = m.AddInt(0, sizes[i])
+			sum[i], total[i] = vars[i].Times(int64(r.Intn(7)-3)), vars[i].Times(int64(r.Intn(9)-4))
+		}
+		most, sign := int64(r.Intn(5)-1), int64(1)
+		m.AddAtMost(sum, most)
+		if try%2 == 0 {
+			m.Minimize(total)
+		} else {
+			m.Maximize(total)
+			sign = -1
+		}
+		// No variables means all of them. The last choice repeats one.
+		differ := [][]int{nil, {0}, {1, 2}, {2, 0, 2}}[r.Intn(4)]
+
+		key := func(values []int64) (key [3]int64) {
+			for i, value := range values {
+				if differ == nil || slices.Contains(differ, i) {
+					key[i] = value
+				}
+			}
+			return key
+		}
+		best := map[[3]int64]int64{} // the best total for each choice of values that must differ
+		for a := range sizes[0] + 1 {
+			for b := range sizes[1] + 1 {
+				for c := range sizes[2] + 1 {
+					var used, cost int64
+					values := []int64{a, b, c}
+					for i, value := range values {
+						used, cost = used+value*sum[i].Times, cost+value*total[i].Times
+					}
+					k := key(values)
+					if old, ok := best[k]; used <= most && (!ok || sign*cost < sign*old) {
+						best[k] = cost
+					}
+				}
+			}
+		}
+
+		var must []cpsat.Var
+		for _, i := range differ {
+			must = append(must, vars[i])
+		}
+		answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, 100, must...)
+		if err != nil || !all || len(answers) != len(best) {
+			t.Fatalf("try %d: %d answers, all %v, %v; want %d", try, len(answers), all, err, len(best))
+		}
+		for i, answer := range answers {
+			values := make([]int64, 3)
+			for j, v := range vars {
+				values[j], _ = answer.Value(v)
+			}
+			if want, ok := best[key(values)]; !ok || answer.Total() != want {
+				t.Errorf("try %d, answer %d: %v has total %d, want %d %v", try, i, values, answer.Total(), want, ok)
+			}
+			delete(best, key(values)) // a repeat would not be found
+			if i > 0 && sign*answer.Total() < sign*answers[i-1].Total() {
+				t.Errorf("try %d: the totals %v are not in order", try, totals(answers))
+			}
+		}
+	}
+}
+
+func TestSolveManyWithoutChoice(t *testing.T) {
+	m := cpsat.NewModel()
+	for _, most := range []int{1, 5} {
+		if answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, most); len(answers) != 1 || !all || err != nil {
+			t.Errorf("no variables, most %d: %d answers, all %v, %v; want 1, true", most, len(answers), all, err)
+		}
+	}
+	m.AddEqual(nil, 1)
+	if answers, all, err := m.SolveMany(context.Background(), cpsat.Options{}, 5); len(answers) != 0 || !all || err != nil {
+		t.Errorf("impossible: %d answers, all %v, %v; want 0, true", len(answers), all, err)
+	}
+}
+
+func TestSolveManyLimits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	hard, vars := hardModel()
+	for _, o := range []cpsat.Options{{StepLimit: 0.1}, {GapLimit: 0.05}} {
+		answers, all, err := hard.SolveMany(ctx, o, 5)
+		if err != nil || all || len(answers) != 1 || answers[0].Status() != cpsat.Feasible {
+			t.Errorf("%+v: totals %v, all %v, %v; want one Feasible answer", o, totals(answers), all, err)
+		} else if want := solve(t, hard, o); answer(answers[0], vars) != answer(want, vars) {
+			t.Errorf("%+v: the answer is not the one from Solve", o)
+		}
+	}
+	if answers, all, err := hard.SolveMany(ctx, cpsat.Options{StepLimit: 1e-9}, 5); err != nil || all || len(answers) != 0 {
+		t.Errorf("%d answers, all %v, %v; want none and no error", len(answers), all, err)
+	}
+
+	// The limits are for the whole call, not for each answer.
+	cover, _ := coverModel(rand.New(rand.NewSource(3)), 10, 60)
+	const limit = 0.01
+	answers, all, err := cover.SolveMany(ctx, cpsat.Options{StepLimit: limit}, 1000)
+	var steps float64
+	for _, r := range answers {
+		steps += r.Steps()
+	}
+	if err != nil || all || len(answers) < 2 || len(answers) == 1000 || steps > 1.2*limit {
+		t.Errorf("%d answers in %g steps, all %v, %v; want a few in about %g", len(answers), steps, all, err, limit)
+	}
+
+	wide := cpsat.NewModel()
+	wide.AddInt(0, 1<<40)
+	const wait = 300 * time.Millisecond
+	start := time.Now()
+	answers, all, err = wide.SolveMany(ctx, cpsat.Options{TimeLimit: wait}, math.MaxInt)
+	if took := time.Since(start); err != nil || all || len(answers) < 2 || took < wait || took > 10*wait {
+		t.Errorf("TimeLimit: %d answers after %v, all %v, %v", len(answers), took, all, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	answers, all, err = wide.SolveMany(ctx, cpsat.Options{}, math.MaxInt)
+	if err != context.DeadlineExceeded || all || len(answers) < 2 {
+		t.Errorf("deadline: %d answers, all %v, %v; want some and context.DeadlineExceeded", len(answers), all, err)
+	}
+	answers, all, err = hard.SolveMany(ctx, cpsat.Options{}, 5) // already ended
+	if err != context.DeadlineExceeded || all || len(answers) != 0 {
+		t.Errorf("ended before: %d answers, all %v, %v; want none and context.DeadlineExceeded", len(answers), all, err)
+	}
+	ctx, cancel = context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	answers, all, err = hard.SolveMany(ctx, cpsat.Options{}, 5)
+	if err != context.DeadlineExceeded || all || len(answers) != 1 || answers[0].Status() != cpsat.Feasible {
+		t.Errorf("ended during: totals %v, all %v, %v; want one Feasible answer and context.DeadlineExceeded", totals(answers), all, err)
+	}
+}
+
+func TestSolveManyMistakes(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := planModel()
+	for name, c := range map[string]struct {
+		options cpsat.Options
+		most    int
+	}{"most is 0": {most: 0}, "most is -1": {most: -1}, "TimeLimit is -1ns": {cpsat.Options{TimeLimit: -1}, 3}} {
+		answers, all, err := m.SolveMany(ctx, c.options, c.most)
+		var invalid *cpsat.InvalidOptionsError
+		if !errors.As(err, &invalid) || !strings.Contains(invalid.Reason, name) || all || answers != nil {
+			t.Errorf("%s: %d answers, all %v, %v; want an InvalidOptionsError", name, len(answers), all, err)
+		}
+	}
+
+	bad, wide := cpsat.NewModel(), cpsat.NewModel()
+	bad.AddInt(5, 2)
+	wide.AddInt(0, 1<<62-1) // allowed, but too large for CP-SAT to rule out an answer
+	wide.AddInt(0, 1<<62-1)
+	for name, c := range map[string]struct {
+		model  *cpsat.Model
+		differ []cpsat.Var
+		reason string
+		found  int
+	}{
+		"another model": {m, []cpsat.Var{cpsat.NewModel().AddBool()}, "SolveMany ", 0},
+		"zero Var":      {m, []cpsat.Var{{}}, "SolveMany ", 0},
+		"bad model":     {bad, nil, "domain", 0},
+		"large limits":  {wide, nil, "limits", 1},
+	} {
+		answers, all, err := c.model.SolveMany(ctx, cpsat.Options{}, 3, c.differ...)
+		var invalid *cpsat.InvalidModelError
+		if !errors.As(err, &invalid) || !strings.Contains(invalid.Reason, c.reason) || all || len(answers) != c.found {
+			t.Errorf("%s: %d answers, all %v, %v; want %d and an InvalidModelError about %q", name, len(answers), all, err, c.found, c.reason)
+		}
+	}
+	solve(t, m, cpsat.Options{}) // a bad call to SolveMany does not make the model bad
+}
+
+func TestSolveManyAtOnce(t *testing.T) {
+	t.Parallel()
+	m, _, _ := planModel()
+	var group sync.WaitGroup
+	for range 4 {
+		group.Go(func() {
+			var log bytes.Buffer
+			answers, all, err := m.SolveMany(context.Background(), cpsat.Options{Log: &log}, 10)
+			if err != nil || !all || !slices.Equal(totals(answers), []int64{3, 3, 4, 5}) {
+				t.Errorf("totals %v, all %v, %v", totals(answers), all, err)
+			}
+			if n := strings.Count(log.String(), "Starting CP-SAT solver"); n != 5 { // the last finds nothing
+				t.Errorf("the log has %d solves, want 5", n)
+			}
+		})
+	}
+	group.Wait()
 }

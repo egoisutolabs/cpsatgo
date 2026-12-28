@@ -15,7 +15,7 @@ func main() {
 	x, y := model.AddInt(0, 1000), model.AddInt(0, 1000)
 	model.AddAtMost([]cpsat.Term{x.Times(2), y.Times(1)}, 100)
 	model.AddAtMost([]cpsat.Term{x.Times(1), y.Times(2)}, 80)
-	model.Minimize([]cpsat.Term{x.Times(-3), y.Times(-4)}) // to maximize, negate
+	model.Maximize([]cpsat.Term{x.Times(3), y.Times(4)})
 
 	result, err := model.Solve(context.Background(), cpsat.DefaultOptions())
 	if err != nil {
@@ -23,9 +23,9 @@ func main() {
 	}
 	xValue, _ := result.Value(x)
 	yValue, _ := result.Value(y)
-	fmt.Println(result.Status(), -result.Total(), "with x =", xValue, "and y =", yValue)
+	fmt.Println(result.Status(), result.Total(), "with x =", xValue, "and y =", yValue)
 
-	if result.Status() != cpsat.Optimal || result.Total() != -200 {
+	if result.Status() != cpsat.Optimal || result.Total() != 200 {
 		log.Fatal("want Optimal 200")
 	}
 }
