@@ -621,9 +621,20 @@ func TestInvalidModel(t *testing.T) {
 			m.AddCapacity(4, cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: -2}, Amount: 1})
 		}},
 		"largest capacity": {"overflow", func(m *cpsat.Model) { m.AddCapacity(math.MaxInt64) }},
-		"amounts could overflow": {"overflow", func(m *cpsat.Model) {
-			use := cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: math.MaxInt64}
+		"amounts too large": {"AddCapacity was given numbers that are too large", func(m *cpsat.Model) {
+			use := cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: 1 << 60}
 			m.AddCapacity(4, use, use)
+		}},
+		"capacity and time too large": {"AddCapacity was given numbers that are too large", func(m *cpsat.Model) {
+			m.AddCapacity(1<<32, cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 1<<31), Length: 3}, Amount: 1})
+		}},
+		"boxes too large": {"AddNoOverlap2D was given numbers that are too large", func(m *cpsat.Model) {
+			side := cpsat.Task{Start: m.AddInt(0, 0), LengthVar: m.AddInt(1, 3<<29)}
+			m.AddNoOverlap2D(cpsat.Box{X: side, Y: side}, cpsat.Box{X: side, Y: side}, cpsat.Box{X: side, Y: side})
+		}},
+		"room for boxes too large": {"AddNoOverlap2D was given numbers that are too large", func(m *cpsat.Model) {
+			side := cpsat.Task{Start: m.AddInt(0, 1<<32), Length: 1}
+			m.AddNoOverlap2D(cpsat.Box{X: side, Y: side})
 		}},
 		"side below 0": {"AddNoOverlap2D ", func(m *cpsat.Model) {
 			start := m.AddInt(0, 20)

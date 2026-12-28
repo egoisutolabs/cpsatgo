@@ -211,6 +211,10 @@ model.AddCapacity(5,
 These tasks can be optional and have flexible lengths too. An amount cannot be
 below 0. A task with an amount or a length of 0 uses nothing.
 
+The capacity times the time from the earliest start to the latest end can be at
+most 2⁶¹, about 2.3 × 10¹⁸. If yours is higher, use larger units, such as minutes
+instead of nanoseconds or megabytes instead of bytes.
+
 ## Boxes that cannot overlap
 
 `AddNoOverlap2D` keeps boxes apart in two directions at once, for example to load
@@ -231,7 +235,8 @@ model.AddNoOverlap2D(boxes...)
 
 Boxes may touch, but a box with a side of 0 cannot be inside another one. The
 sides can have flexible lengths. If they have conditions, the box counts only
-when the conditions of both sides hold.
+when the conditions of both sides hold. The area in which the boxes can be has the
+same limit of 2⁶¹.
 
 ## The total
 
@@ -291,7 +296,8 @@ stands for variable 0, -2 for variable 1, and so on. `AddSmallest` is listed as
 numbers of the total are negated and followed by `scaling_factor: -1`.
 
 A task with a `LengthVar` also adds a variable named `end of a task`, and a sum
-that sets it.
+that sets it. `AddCapacity` lists its times doubled if an optional task can have
+length 1, which avoids a mistake in CP-SAT and does not change the answer.
 
 The text is for people. Its spacing can differ between builds, so do not parse it
 or compare it.

@@ -295,6 +295,10 @@ type Use struct {
 // AddCapacity lets the tasks that run at the same time use no more than most in
 // total. A task with an Amount or a length of 0 uses nothing. CP-SAT rejects an
 // Amount below 0. With most below 0, the model has no answer.
+//
+// It is a mistake if most times the time from the earliest start to the latest
+// end is over 2⁶¹, or if the lengths times their amounts add up to more than
+// that. Use larger units then, such as minutes instead of nanoseconds.
 func (m *Model) AddCapacity(most int64, uses ...Use) {
 	tasks, amounts := make([]Task, len(uses)), make([]*cpmodel.LinearExpressionProto, len(uses))
 	for i, use := range uses {
@@ -310,6 +314,14 @@ func (m *Model) AddCapacity(most int64, uses ...Use) {
 		if least, most := m.lengths(task); len(task.OnlyIf) > 0 && least <= 1 && most >= 1 {
 			scale = 2
 		}
+	}
+	filled := 0.0
+	for i, task := range tasks {
+		_, length := m.lengths(task)
+		filled += float64(length) * float64(uses[i].Amount)
+	}
+	if !m.checkArea("AddCapacity", float64(most)*m.span(tasks), filled) {
+		return
 	}
 	intervals := m.addIntervals(tasks, scale)
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
@@ -329,6 +341,9 @@ type Box struct {
 // A box with a side of 0 cannot be inside another one. If X or Y has an OnlyIf,
 // the box is ignored unless the conditions of both hold. The sides follow the
 // same rules as the tasks of [Model.AddNoOverlap].
+//
+// It is a mistake if the area in which the boxes can be, or the sum of their own
+// areas, is over 2⁶¹.
 func (m *Model) AddNoOverlap2D(boxes ...Box) {
 	sides := make([]Task, 2*len(boxes)) // every X, then every Y
 	for i, box := range boxes {
@@ -338,6 +353,15 @@ func (m *Model) AddNoOverlap2D(boxes ...Box) {
 		sides[i], sides[len(boxes)+i] = box.X, box.Y
 	}
 	if !m.checkTasks("AddNoOverlap2D", sides) {
+		return
+	}
+	filled := 0.0
+	for _, box := range boxes {
+		_, width := m.lengths(box.X)
+		_, height := m.lengths(box.Y)
+		filled += float64(width) * float64(height)
+	}
+	if !m.checkArea("AddNoOverlap2D", m.span(sides[:len(boxes)])*m.span(sides[len(boxes):]), filled) {
 		return
 	}
 	intervals := m.addIntervals(sides, 1)
@@ -370,6 +394,29 @@ func (m *Model) checkTasks(call string, tasks []Task) bool {
 		}
 	}
 	return true
+}
+
+// checkArea reports whether the room for some tasks, and the most that they can
+// fill of it, are small enough. It records a bad call if not. CP-SAT 9.15 can end
+// the whole program when one of them is just below 2⁶³, and AddCapacity may have
+// to double them.
+func (m *Model) checkArea(call string, room, filled float64) bool {
+	if max(room, filled) <= 1<<61 {
+		return true
+	}
+	m.reject(call + " was given numbers that are too large together. Use closer limits or larger units")
+	return false
+}
+
+// span returns the time from the earliest start to the latest end of the tasks.
+func (m *Model) span(tasks []Task) float64 {
+	first, last := math.Inf(1), math.Inf(-1)
+	for _, task := range tasks {
+		least, most := m.limits(task.Start)
+		_, length := m.lengths(task)
+		first, last = min(first, float64(least)), max(last, float64(most)+float64(length))
+	}
+	return max(0, last-first)
 }
 
 // addIntervals adds CP-SAT's form of each task, with its times multiplied by
