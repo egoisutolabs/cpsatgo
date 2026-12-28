@@ -805,7 +805,7 @@ func TestSolveManyMistakes(t *testing.T) {
 		"another model": {m, []cpsat.Var{cpsat.NewModel().AddBool()}, "SolveMany ", 0},
 		"zero Var":      {m, []cpsat.Var{{}}, "SolveMany ", 0},
 		"bad model":     {bad, nil, "domain", 0},
-		"large limits":  {wide, nil, "too large", 1},
+		"large limits":  {wide, nil, "limits", 1},
 	} {
 		answers, all, err := c.model.SolveMany(ctx, cpsat.Options{}, 3, c.differ...)
 		var invalid *cpsat.InvalidModelError

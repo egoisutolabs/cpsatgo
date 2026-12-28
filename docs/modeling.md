@@ -13,6 +13,13 @@ open := model.AddBool()      // 0 or 1
 
 Every variable needs limits. Closer limits usually make the solve faster.
 
+A variable can also skip values, for example when an order is either nothing or
+from 20 to 40:
+
+```go
+order := model.AddIntFrom(cpsat.Range{Least: 0, Most: 0}, cpsat.Range{Least: 20, Most: 40})
+```
+
 ## Sums
 
 A sum is a slice of terms, and a term is a variable times a whole number:
@@ -25,7 +32,7 @@ model.AddEqual([]cpsat.Term{x.Times(1), y.Times(1)}, 12)   // x + y = 12
 
 A variable may appear more than once in a sum.
 
-## At most one, or exactly one
+## At most one, exactly one, or an odd number
 
 `AddAtMostOne` allows no more than one of its variables to be 1:
 
@@ -39,7 +46,15 @@ model.AddAtMostOne(morning, afternoon, evening)
 model.AddExactlyOne(road, rail, air)
 ```
 
-The variables of both must be limited to 0 and 1.
+For an odd number of choices, use `AddOdd`:
+
+```go
+model.AddOdd(hall, stairs, porch) // one or three of them
+```
+
+For an even number, add a variable that is always 1: `model.AddInt(1, 1)`.
+
+The variables of all three must be limited to 0 and 1.
 
 ## If one, then the other
 
@@ -67,6 +82,62 @@ model.AddAtMost([]cpsat.Term{a.Times(1), b.Times(-1)}, 0)
 // Boxes can only be used if open is 1, up to 40: boxes <= 40 × open.
 model.AddAtMost([]cpsat.Term{boxes.Times(1), open.Times(-40)}, 0)
 ```
+
+## All different
+
+`AddAllDifferent` gives every variable a value of its own, such as a seat for
+each person:
+
+```go
+model.AddAllDifferent(anna, ben, chloe)
+```
+
+## Listed combinations
+
+`AddAllowed` takes the only combinations that may be used, one row for each. This
+suits rules that are easier to list than to write as a sum:
+
+```go
+// The sizes and colours in stock.
+model.AddAllowed([]cpsat.Var{size, colour},
+	[]int64{1, 0},
+	[]int64{2, 4},
+	[]int64{3, 1},
+)
+```
+
+`AddForbidden` takes the same arguments and rules the rows out. Every row needs
+one value for each variable.
+
+## Arithmetic between variables
+
+A term multiplies a variable only by a fixed number. These methods set one
+variable, the first, from others:
+
+| Method | Makes `target` equal to |
+| --- | --- |
+| `AddLargest(target, a, b, c)` | The largest of `a`, `b` and `c` |
+| `AddSmallest(target, a, b, c)` | The smallest of them |
+| `AddProduct(target, a, b)` | `a × b`, and any number of factors works |
+| `AddQuotient(target, a, b)` | `a / b`, rounded toward zero as in Go |
+| `AddRemainder(target, a, b)` | `a % b`, with the sign of `a` as in Go |
+| `AddLookup(target, position, list...)` | The variable at `position` in `list`, counting from 0 |
+
+```go
+area := model.AddInt(0, 400) // room for the largest product
+model.AddProduct(area, width, height)
+```
+
+An answer outside the limits of `target` is not allowed, so give it enough room.
+For a fixed number, use a variable with one value, such as `model.AddInt(7, 7)`.
+
+The limits of a divisor must leave out 0, even if another rule already does. For
+`AddRemainder` it must also be above 0, so start it at 1: `model.AddInt(1, 9)`.
+
+Keep the limits of these variables as close as you can. With `AddRemainder`,
+CP-SAT can run for several seconds past a limit or a cancelled context if the
+divisor is not fixed and the number can be below 0, above 0 and as large as 100
+million.
 
 ## Tasks that cannot overlap
 
@@ -215,8 +286,9 @@ This lists every variable with its name, then every constraint, both in the orde
 that CP-SAT counts them, starting from 0. `AddNoOverlap` and `AddCapacity` add one
 constraint for each task and then one more, and `AddNoOverlap2D` adds two for each
 box and then one more. Where a variable must be 0 instead of 1, as in `Unless`, -1
-stands for variable 0, -2 for variable 1, and so on. After `Maximize`, the numbers
-of the total are negated and followed by `scaling_factor: -1`.
+stands for variable 0, -2 for variable 1, and so on. `AddSmallest` is listed as
+`lin_max`, the largest, of the same variables times -1. After `Maximize`, the
+numbers of the total are negated and followed by `scaling_factor: -1`.
 
 A task with a `LengthVar` also adds a variable named `end of a task`, and a sum
 that sets it.

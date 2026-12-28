@@ -164,7 +164,7 @@ seconds.
 
 | Error | Cause |
 | --- | --- |
-| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, a name that is not valid UTF-8, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `OnlyIf` or `Unless` |
+| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, a name that is not valid UTF-8, a combination of the wrong length, a divisor that can be 0, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `AddOdd`, `OnlyIf` or `Unless` |
 | `*InvalidOptionsError` | An option with a value that cannot be used, or asking `SolveMany` for fewer than 1 answer |
 | `ctx.Err()` | The context ended first. This is the only error from `Solve` that comes with a result |
 

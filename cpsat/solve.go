@@ -53,7 +53,11 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 		result.status = Infeasible
 		return result, nil
 	case cpmodel.CpSolverStatus_MODEL_INVALID:
-		return nil, &InvalidModelError{Reason: response.SolutionInfo}
+		reason := response.SolutionInfo
+		if reason == "" { // seen with limits near CP-SAT's largest numbers
+			reason = "CP-SAT gave no reason, but the limits of a variable may be too wide"
+		}
+		return nil, &InvalidModelError{Reason: reason}
 	case cpmodel.CpSolverStatus_OPTIMAL:
 		result.status = Optimal
 	case cpmodel.CpSolverStatus_FEASIBLE:

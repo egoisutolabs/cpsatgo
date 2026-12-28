@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoisutolabs/cpsatgo/cpsat"
 )
@@ -19,6 +21,27 @@ func solve(t *testing.T, m *cpsat.Model, o cpsat.Options) *cpsat.Result {
 		t.Fatal(err)
 	}
 	return r
+}
+
+// wantValues solves m and checks the lowest total and some of the values.
+func wantValues(t *testing.T, m *cpsat.Model, total int64, values map[cpsat.Var]int64) {
+	t.Helper()
+	r := solve(t, m, cpsat.Options{})
+	if r.Status() != cpsat.Optimal || r.Total() != total {
+		t.Errorf("%v %d, want %d", r.Status(), r.Total(), total)
+	}
+	for v, want := range values {
+		if got, ok := r.Value(v); got != want || !ok {
+			t.Errorf("a variable is %d %v, want %d", got, ok, want)
+		}
+	}
+}
+
+func wantInfeasible(t *testing.T, m *cpsat.Model, why string) {
+	t.Helper()
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Infeasible {
+		t.Errorf("%s: %v, want Infeasible", why, r.Status())
+	}
 }
 
 func wantInvalid(t *testing.T, m *cpsat.Model, reason string) {
@@ -98,6 +121,294 @@ func TestExactlyOne(t *testing.T) {
 	m.AddExactlyOne()
 	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Infeasible {
 		t.Errorf("no variables: %v, want Infeasible", r.Status())
+	}
+}
+
+func TestAllDifferent(t *testing.T) {
+	m := cpsat.NewModel()
+	a, b, c := m.AddInt(0, 2), m.AddInt(0, 2), m.AddInt(0, 2)
+	m.AddAllDifferent(a, b, c)
+	m.Minimize([]cpsat.Term{a.Times(1), b.Times(2), c.Times(3)})
+	wantValues(t, m, 4, map[cpsat.Var]int64{a: 2, b: 1, c: 0})
+
+	m = cpsat.NewModel()
+	m.AddAllDifferent(m.AddInt(0, 1), m.AddInt(0, 1), m.AddInt(0, 1))
+	wantInfeasible(t, m, "three variables and two values")
+
+	m = cpsat.NewModel()
+	x := m.AddInt(0, 9)
+	m.AddAllDifferent(x, x)
+	wantInfeasible(t, m, "one variable twice")
+
+	m = cpsat.NewModel()
+	x = m.AddInt(0, 9)
+	m.AddAllDifferent()
+	m.Minimize([]cpsat.Term{x.Times(1)})
+	wantValues(t, m, 0, nil)
+}
+
+func TestCombinations(t *testing.T) {
+	m := cpsat.NewModel()
+	size, colour := m.AddInt(0, 5), m.AddInt(0, 5)
+	m.AddAllowed([]cpsat.Var{size, colour}, []int64{1, 0}, []int64{2, 4}, []int64{3, 1})
+	m.AddAtLeast([]cpsat.Term{size.Times(1)}, 2)
+	m.Minimize([]cpsat.Term{colour.Times(1)})
+	wantValues(t, m, 1, map[cpsat.Var]int64{size: 3})
+
+	m = cpsat.NewModel()
+	a, b := m.AddBool(), m.AddBool()
+	m.AddForbidden([]cpsat.Var{a, b}, []int64{0, 0}, []int64{0, 1})
+	m.Minimize([]cpsat.Term{a.Times(3), b.Times(1)})
+	wantValues(t, m, 3, map[cpsat.Var]int64{a: 1, b: 0})
+
+	m = cpsat.NewModel()
+	m.AddAllowed([]cpsat.Var{m.AddBool()})
+	wantInfeasible(t, m, "no rows allowed")
+
+	m = cpsat.NewModel()
+	a = m.AddBool()
+	m.AddForbidden([]cpsat.Var{a})
+	m.Minimize([]cpsat.Term{a.Times(1)})
+	wantValues(t, m, 0, nil)
+}
+
+func TestRanges(t *testing.T) {
+	m := cpsat.NewModel()
+	x := m.AddIntFrom(cpsat.Range{Least: 0, Most: 0}, cpsat.Range{Least: 20, Most: 40})
+	m.AddAtLeast([]cpsat.Term{x.Times(1)}, 1)
+	m.Minimize([]cpsat.Term{x.Times(1)})
+	wantValues(t, m, 20, nil)
+
+	// Each of these is 0 to 3 and 7 to 9.
+	for name, ranges := range map[string][]cpsat.Range{
+		"sorted":      {{0, 3}, {7, 9}},
+		"unsorted":    {{7, 9}, {0, 3}},
+		"overlapping": {{0, 2}, {1, 3}, {7, 9}, {8, 8}},
+		"touching":    {{2, 3}, {7, 7}, {0, 1}, {8, 9}},
+		"repeated":    {{0, 3}, {0, 3}, {7, 9}, {7, 9}},
+	} {
+		var got []int64
+		for value := range int64(12) {
+			m := cpsat.NewModel()
+			m.AddEqual([]cpsat.Term{m.AddIntFrom(ranges...).Times(1)}, value)
+			if solve(t, m, cpsat.Options{}).Status() == cpsat.Optimal {
+				got = append(got, value)
+			}
+		}
+		if want := []int64{0, 1, 2, 3, 7, 8, 9}; !slices.Equal(got, want) {
+			t.Errorf("%s: values %v, want %v", name, got, want)
+		}
+	}
+
+	given := []cpsat.Range{{5, 6}, {1, 2}}
+	cpsat.NewModel().AddIntFrom(given...)
+	if given[0].Least != 5 {
+		t.Error("the caller's ranges were changed")
+	}
+}
+
+func TestLargestSmallest(t *testing.T) {
+	m := cpsat.NewModel()
+	a, b, top := m.AddInt(3, 3), m.AddInt(7, 7), m.AddInt(0, 100)
+	m.AddLargest(top, a, b)
+	m.Minimize([]cpsat.Term{top.Times(-1)})
+	wantValues(t, m, -7, nil)
+
+	m = cpsat.NewModel()
+	a, b, low := m.AddInt(3, 3), m.AddInt(7, 7), m.AddInt(0, 100)
+	m.AddSmallest(low, a, b)
+	m.Minimize([]cpsat.Term{low.Times(1)})
+	wantValues(t, m, 3, nil)
+
+	m = cpsat.NewModel()
+	m.AddLargest(m.AddInt(0, 9))
+	wantInfeasible(t, m, "largest of nothing")
+
+	m = cpsat.NewModel()
+	m.AddSmallest(m.AddInt(0, 9))
+	wantInfeasible(t, m, "smallest of nothing")
+}
+
+func TestProduct(t *testing.T) {
+	m := cpsat.NewModel()
+	x, y, p := m.AddInt(0, 9), m.AddInt(0, 9), m.AddInt(0, 81)
+	m.AddEqual([]cpsat.Term{x.Times(1), y.Times(1)}, 10)
+	m.AddProduct(p, x, y)
+	m.Minimize([]cpsat.Term{p.Times(-1)})
+	wantValues(t, m, -25, map[cpsat.Var]int64{x: 5, y: 5})
+
+	m = cpsat.NewModel()
+	p = m.AddInt(-1000, 1000)
+	m.AddProduct(p, m.AddInt(3, 3), m.AddInt(4, 4), m.AddInt(5, 5))
+	wantValues(t, m, 0, map[cpsat.Var]int64{p: 60})
+
+	m = cpsat.NewModel()
+	p = m.AddInt(-1000, 1000)
+	m.AddProduct(p)
+	wantValues(t, m, 0, map[cpsat.Var]int64{p: 1})
+
+	m = cpsat.NewModel()
+	x, p = m.AddInt(0, 9), m.AddInt(0, 1000)
+	m.AddProduct(p, x, x)
+	m.Minimize([]cpsat.Term{p.Times(-1)})
+	wantValues(t, m, -81, map[cpsat.Var]int64{x: 9})
+}
+
+func TestDivide(t *testing.T) {
+	for _, c := range []struct{ number, divisor, quotient, remainder int64 }{
+		{7, 2, 3, 1}, {-7, 2, -3, -1}, {6, 3, 2, 0}, {0, 5, 0, 0},
+	} {
+		m := cpsat.NewModel()
+		n, size := m.AddInt(c.number, c.number), m.AddInt(c.divisor, c.divisor)
+		q, r := m.AddInt(-100, 100), m.AddInt(-100, 100)
+		m.AddQuotient(q, n, size)
+		m.AddRemainder(r, n, size)
+		wantValues(t, m, 0, map[cpsat.Var]int64{q: c.quotient, r: c.remainder})
+	}
+
+	m := cpsat.NewModel()
+	q := m.AddInt(-100, 100)
+	m.AddQuotient(q, m.AddInt(7, 7), m.AddInt(-2, -2))
+	wantValues(t, m, 0, map[cpsat.Var]int64{q: -3})
+}
+
+func TestLookup(t *testing.T) {
+	m := cpsat.NewModel()
+	price, at := m.AddInt(0, 100), m.AddInt(0, 9)
+	m.AddLookup(price, at, m.AddInt(40, 40), m.AddInt(25, 25), m.AddInt(60, 60))
+	m.Minimize([]cpsat.Term{price.Times(1)})
+	wantValues(t, m, 25, map[cpsat.Var]int64{at: 1})
+
+	m = cpsat.NewModel()
+	m.AddLookup(m.AddInt(0, 100), m.AddInt(3, 9), m.AddInt(40, 40), m.AddInt(25, 25), m.AddInt(60, 60))
+	wantInfeasible(t, m, "position 3 of 0 to 2")
+
+	m = cpsat.NewModel()
+	first := m.AddInt(0, 9)
+	m.AddLookup(m.AddInt(4, 4), m.AddInt(0, 0), first, m.AddInt(0, 9))
+	wantValues(t, m, 0, map[cpsat.Var]int64{first: 4})
+}
+
+func TestOdd(t *testing.T) {
+	for choices, want := range map[int]int64{1: -1, 2: -1, 3: -3, 4: -3} {
+		m := cpsat.NewModel()
+		vars, total := make([]cpsat.Var, choices), make([]cpsat.Term, choices)
+		for i := range vars {
+			vars[i] = m.AddBool()
+			total[i] = vars[i].Times(-1)
+		}
+		m.AddOdd(vars...)
+		m.Minimize(total)
+		wantValues(t, m, want, nil)
+	}
+
+	m := cpsat.NewModel()
+	m.AddOdd()
+	wantInfeasible(t, m, "no choices")
+
+	m = cpsat.NewModel()
+	a, b := m.AddBool(), m.AddBool()
+	m.AddOdd(a, b, m.AddInt(1, 1)) // an even number, as the guide says
+	m.Minimize([]cpsat.Term{a.Times(-3), b.Times(1)})
+	wantValues(t, m, -2, map[cpsat.Var]int64{a: 1, b: 1})
+}
+
+// Every rule must allow exactly what the same check in Go allows, so compare the
+// lowest total of small random models with a search through every answer.
+func TestRulesMatchGo(t *testing.T) {
+	r := rand.New(rand.NewSource(5))
+	const least, most = -3, 4
+	for name, rule := range map[string]struct {
+		add    func(m *cpsat.Model, v []cpsat.Var)
+		allows func(x [4]int64) bool
+	}{
+		"AddAllDifferent": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddAllDifferent(v...) },
+			func(x [4]int64) bool {
+				return x[0] != x[1] && x[0] != x[2] && x[0] != x[3] && x[1] != x[2] && x[1] != x[3] && x[2] != x[3]
+			},
+		},
+		"AddAllowed": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddAllowed(v[:2], []int64{-1, 2}, []int64{3, 0}, []int64{4, 4}) },
+			func(x [4]int64) bool {
+				return x[0] == -1 && x[1] == 2 || x[0] == 3 && x[1] == 0 || x[0] == 4 && x[1] == 4
+			},
+		},
+		"AddForbidden": {
+			func(m *cpsat.Model, v []cpsat.Var) {
+				m.AddForbidden(v[:2], []int64{-3, -3}, []int64{4, 4}, []int64{-3, 4})
+			},
+			func(x [4]int64) bool {
+				return !(x[0] == -3 && x[1] == -3 || x[0] == 4 && x[1] == 4 || x[0] == -3 && x[1] == 4)
+			},
+		},
+		"AddLargest": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddLargest(v[0], v[1:]...) },
+			func(x [4]int64) bool { return x[0] == max(x[1], x[2], x[3]) },
+		},
+		"AddSmallest": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddSmallest(v[0], v[1:]...) },
+			func(x [4]int64) bool { return x[0] == min(x[1], x[2], x[3]) },
+		},
+		"AddProduct": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddProduct(v[0], v[1:]...) },
+			func(x [4]int64) bool { return x[0] == x[1]*x[2]*x[3] },
+		},
+		"AddQuotient": {
+			func(m *cpsat.Model, v []cpsat.Var) {
+				divisor := m.AddIntFrom(cpsat.Range{Least: least, Most: -1}, cpsat.Range{Least: 1, Most: most})
+				m.AddEqual([]cpsat.Term{divisor.Times(1), v[2].Times(-1)}, 0)
+				m.AddQuotient(v[0], v[1], divisor)
+			},
+			func(x [4]int64) bool { return x[2] != 0 && x[0] == x[1]/x[2] },
+		},
+		"AddRemainder": {
+			func(m *cpsat.Model, v []cpsat.Var) {
+				divisor := m.AddInt(1, most)
+				m.AddEqual([]cpsat.Term{divisor.Times(1), v[2].Times(-1)}, 0)
+				m.AddRemainder(v[0], v[1], divisor)
+			},
+			func(x [4]int64) bool { return x[2] > 0 && x[0] == x[1]%x[2] },
+		},
+		"AddLookup": {
+			func(m *cpsat.Model, v []cpsat.Var) { m.AddLookup(v[0], v[1], v[2], v[3], v[0]) },
+			func(x [4]int64) bool { return x[1] >= 0 && x[1] < 3 && x[0] == [3]int64{x[2], x[3], x[0]}[x[1]] },
+		},
+		"AddOdd": {
+			func(m *cpsat.Model, v []cpsat.Var) {
+				bools := []cpsat.Var{m.AddBool(), m.AddBool(), m.AddBool(), m.AddBool()}
+				for i, b := range bools {
+					m.AddEqual([]cpsat.Term{b.Times(1), v[i].Times(-1)}, 0)
+				}
+				m.AddOdd(bools...)
+			},
+			func(x [4]int64) bool {
+				return min(x[0], x[1], x[2], x[3]) >= 0 && max(x[0], x[1], x[2], x[3]) <= 1 && (x[0]+x[1]+x[2]+x[3])%2 == 1
+			},
+		},
+	} {
+		for range 25 {
+			m := cpsat.NewModel()
+			var vars []cpsat.Var
+			var total []cpsat.Term
+			for range 4 {
+				v := m.AddInt(least, most)
+				vars, total = append(vars, v), append(total, v.Times(int64(r.Intn(21)-10)))
+			}
+			rule.add(m, vars)
+			m.Minimize(total)
+
+			lowest := int64(math.MaxInt64)
+			for code := range 8 * 8 * 8 * 8 {
+				x := [4]int64{int64(code%8) + least, int64(code/8%8) + least, int64(code/64%8) + least, int64(code/512) + least}
+				if rule.allows(x) {
+					lowest = min(lowest, x[0]*total[0].Times+x[1]*total[1].Times+x[2]*total[2].Times+x[3]*total[3].Times)
+				}
+			}
+			if got := solve(t, m, cpsat.Options{}); got.Status() != cpsat.Optimal || got.Total() != lowest {
+				t.Errorf("%s: %v %d, want %d", name, got.Status(), got.Total(), lowest)
+			}
+		}
 	}
 }
 
@@ -273,9 +584,29 @@ func TestInvalidModel(t *testing.T) {
 		"exactly one, not 0 or 1": {"exactly_one", func(m *cpsat.Model) { m.AddExactlyOne(m.AddInt(0, 9), m.AddBool()) }},
 		"only if, not 0 or 1":     {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddInt(0, 9)) }},
 		"unless, not 0 or 1":      {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddInt(0, 9)) }},
-		"limits reversed":         {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
-		"largest int64":           {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
-		"smallest int64":          {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
+		"allowed, short row": {"AddAllowed was given 2 variables, but row 1 has 1 values", func(m *cpsat.Model) {
+			m.AddAllowed([]cpsat.Var{m.AddBool(), m.AddBool()}, []int64{0, 1}, []int64{1})
+		}},
+		"forbidden, long row": {"AddForbidden was given 1 variables, but row 0 has 2 values", func(m *cpsat.Model) {
+			m.AddForbidden([]cpsat.Var{m.AddBool()}, []int64{0, 1})
+		}},
+		"allowed, no variables": {"AddAllowed was given no variables", func(m *cpsat.Model) { m.AddAllowed(nil, nil) }},
+		"no ranges":             {"AddIntFrom was given no ranges", func(m *cpsat.Model) { m.SuggestValue(m.AddIntFrom(), 5) }},
+		"range reversed":        {"AddIntFrom was given a range from 5 to 2", func(m *cpsat.Model) { m.AddIntFrom(cpsat.Range{Least: 0, Most: 9}, cpsat.Range{Least: 5, Most: 2}) }},
+		"ranges at the ends of int64": {"domain", func(m *cpsat.Model) {
+			m.AddIntFrom(cpsat.Range{Least: math.MinInt64, Most: math.MaxInt64}, cpsat.Range{Least: math.MinInt64, Most: 0}, cpsat.Range{Least: math.MaxInt64, Most: math.MaxInt64})
+		}},
+		"divisor can be 0":        {"divisor cannot contain 0", func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be 0":     {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be below": {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
+		"lookup in an empty list": {"element", func(m *cpsat.Model) { m.AddLookup(m.AddBool(), m.AddBool()) }},
+		"odd, not 0 or 1":         {"bool_xor", func(m *cpsat.Model) { m.AddOdd(m.AddInt(0, 9), m.AddBool()) }},
+		"rejected without a reason": {"CP-SAT gave no reason", func(m *cpsat.Model) {
+			m.AddRemainder(m.AddBool(), m.AddInt(-1<<62+1, 1), m.AddInt(1, 9))
+		}},
+		"limits reversed": {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
+		"largest int64":   {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
+		"smallest int64":  {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
 		"length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
@@ -342,18 +673,28 @@ func TestVariableFromAnotherModel(t *testing.T) {
 	foreign := other.AddBool()
 	for name, v := range map[string]cpsat.Var{"another model": foreign, "zero Var": {}} {
 		for call, use := range map[string]func(m *cpsat.Model){
-			"AddEqual":      func(m *cpsat.Model) { m.AddEqual([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtLeast":    func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtMost":     func(m *cpsat.Model) { m.AddAtMost([]cpsat.Term{v.Times(1)}, 1) },
-			"AddAtMostOne":  func(m *cpsat.Model) { m.AddAtMostOne(v) },
-			"AddExactlyOne": func(m *cpsat.Model) { m.AddExactlyOne(m.AddBool(), v) },
-			"OnlyIf":        func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
-			"Unless":        func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
-			"Minimize":      func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
-			"Maximize":      func(m *cpsat.Model) { m.Maximize([]cpsat.Term{v.Times(1)}) },
-			"SuggestValue":  func(m *cpsat.Model) { m.SuggestValue(v, 1) },
-			"AddNoOverlap":  func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
-			"Name":          func(m *cpsat.Model) { m.Name(v, "boxes") },
+			"AddEqual":        func(m *cpsat.Model) { m.AddEqual([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtLeast":      func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtMost":       func(m *cpsat.Model) { m.AddAtMost([]cpsat.Term{v.Times(1)}, 1) },
+			"AddAtMostOne":    func(m *cpsat.Model) { m.AddAtMostOne(v) },
+			"AddExactlyOne":   func(m *cpsat.Model) { m.AddExactlyOne(m.AddBool(), v) },
+			"OnlyIf":          func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddBool(), v) },
+			"Unless":          func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddBool(), v) },
+			"AddAllDifferent": func(m *cpsat.Model) { m.AddAllDifferent(m.AddBool(), v) },
+			"AddAllowed":      func(m *cpsat.Model) { m.AddAllowed([]cpsat.Var{v}, []int64{1}) },
+			"AddForbidden":    func(m *cpsat.Model) { m.AddForbidden([]cpsat.Var{v}, []int64{1}) },
+			"AddLargest":      func(m *cpsat.Model) { m.AddLargest(m.AddBool(), v) },
+			"AddSmallest":     func(m *cpsat.Model) { m.AddSmallest(v, m.AddBool()) },
+			"AddProduct":      func(m *cpsat.Model) { m.AddProduct(m.AddBool(), v) },
+			"AddQuotient":     func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), v, m.AddInt(1, 1)) },
+			"AddRemainder":    func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), v) },
+			"AddLookup":       func(m *cpsat.Model) { m.AddLookup(m.AddBool(), v, m.AddBool()) },
+			"AddOdd":          func(m *cpsat.Model) { m.AddOdd(m.AddBool(), v) },
+			"Minimize":        func(m *cpsat.Model) { m.Minimize([]cpsat.Term{v.Times(1)}) },
+			"Maximize":        func(m *cpsat.Model) { m.Maximize([]cpsat.Term{v.Times(1)}) },
+			"SuggestValue":    func(m *cpsat.Model) { m.SuggestValue(v, 1) },
+			"AddNoOverlap":    func(m *cpsat.Model) { m.AddNoOverlap(cpsat.Task{Start: v, Length: 1}) },
+			"Name":            func(m *cpsat.Model) { m.Name(v, "boxes") },
 			"AddNoOverlap2D": func(m *cpsat.Model) {
 				fine := cpsat.Task{Start: m.AddInt(0, 9), Length: 1}
 				m.AddNoOverlap2D(cpsat.Box{X: fine, Y: fine}, cpsat.Box{X: fine, Y: cpsat.Task{Start: v, Length: 1}})
@@ -467,6 +808,33 @@ func TestSuggestValue(t *testing.T) {
 	}
 }
 
+// addRandomRule adds one rule to m, about variables from vars and numbers from pick.
+func addRandomRule(r *rand.Rand, m *cpsat.Model, vars []cpsat.Var, pick func() int64) {
+	v := func() cpsat.Var { return vars[r.Intn(len(vars))] }
+	switch r.Intn(10) {
+	case 0:
+		m.AddAllDifferent(v(), v(), v())
+	case 1:
+		m.AddAllowed([]cpsat.Var{v(), v()}, []int64{pick(), pick()}, []int64{pick(), pick()})
+	case 2:
+		m.AddForbidden([]cpsat.Var{v(), v()}, []int64{pick(), pick()}, []int64{pick(), pick()})
+	case 3:
+		m.AddLargest(v(), v(), v())
+	case 4:
+		m.AddSmallest(v(), v(), v())
+	case 5:
+		m.AddProduct(v(), v(), v())
+	case 6:
+		m.AddQuotient(v(), v(), v())
+	case 7:
+		m.AddRemainder(v(), v(), v())
+	case 8:
+		m.AddLookup(v(), v(), v(), v())
+	case 9:
+		m.AddOdd(v(), v(), v())
+	}
+}
+
 // CP-SAT ends the whole program when a check inside it fails, so throw extreme
 // numbers at it. Reaching the end is the test.
 func TestExtremeNumbers(t *testing.T) {
@@ -505,7 +873,7 @@ func TestExtremeNumbers(t *testing.T) {
 			return terms
 		}
 		for range r.Intn(3) {
-			switch r.Intn(6) {
+			switch r.Intn(9) {
 			case 0:
 				limit(m.AddEqual(sum(), pick()))
 			case 1:
@@ -549,6 +917,8 @@ func TestExtremeNumbers(t *testing.T) {
 					}
 					m.AddNoOverlap2D(boxes...)
 				}
+			default:
+				addRandomRule(r, m, vars, pick)
 			}
 		}
 		sign := int64(1) // -1 when a higher total is better
@@ -560,7 +930,7 @@ func TestExtremeNumbers(t *testing.T) {
 			sign = -1
 		}
 		m.SuggestValue(vars[0], pick())
-		result, err := m.Solve(context.Background(), cpsat.Options{StepLimit: 0.05})
+		result, err := m.Solve(context.Background(), cpsat.Options{StepLimit: 0.05, TimeLimit: time.Second})
 		var invalid *cpsat.InvalidModelError
 		switch {
 		case errors.As(err, &invalid) && invalid.Reason != "":
@@ -709,6 +1079,18 @@ func TestFlexibleLength(t *testing.T) {
 	r := solve(t, m, cpsat.Options{})
 	if value, ok := r.Value(length); r.Status() != cpsat.Optimal || r.Total() != -4 || value != 4 || !ok {
 		t.Fatalf("%v total %d, length = %d %v", r.Status(), r.Total(), value, ok)
+	}
+}
+
+// Limits with a gap must not cut the end of the task short.
+func TestFlexibleLengthWithGap(t *testing.T) {
+	m := cpsat.NewModel()
+	start := m.AddIntFrom(cpsat.Range{Least: 0, Most: 1}, cpsat.Range{Least: 8, Most: 9})
+	length := m.AddIntFrom(cpsat.Range{Least: 1, Most: 2}, cpsat.Range{Least: 5, Most: 6})
+	m.AddNoOverlap(cpsat.Task{Start: start, LengthVar: length}, cpsat.Task{Start: m.AddInt(4, 4), Length: 2})
+	m.Maximize([]cpsat.Term{start.Times(1), length.Times(1)})
+	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 15 {
+		t.Fatal(r.Status(), r.Total())
 	}
 }
 

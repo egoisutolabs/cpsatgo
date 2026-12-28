@@ -2,7 +2,6 @@ package cpsat
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -53,11 +52,7 @@ func (m *Model) SolveMany(ctx context.Context, options Options, most int, differ
 			result.model = m
 			answers = append(answers, result)
 		}
-		var invalid *InvalidModelError
 		switch {
-		case errors.As(err, &invalid) && invalid.Reason == "":
-			// CP-SAT does this to a table with limits beyond about ±2.3 × 10¹⁸.
-			return answers, false, &InvalidModelError{Reason: "the limits of a variable are too large for SolveMany"}
 		case err != nil:
 			return answers, false, err
 		case result.status == Infeasible:

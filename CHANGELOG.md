@@ -15,6 +15,17 @@ uses [Semantic Versioning](https://semver.org/).
 - `Task.LengthVar` lets the solver decide how long a task takes.
 - `Use` and `Model.AddCapacity`, which limit how much tasks use at once.
 - `Box` and `Model.AddNoOverlap2D`, which keep boxes from overlapping.
+- `AddAllDifferent` gives every variable a different value.
+- `AddAllowed` and `AddForbidden` take a list of combinations that are the only
+  ones allowed, or that are ruled out.
+- `AddIntFrom` adds a variable that skips values, such as 0 or from 20 to 40.
+- `AddLargest` and `AddSmallest` set a variable to the largest or smallest of
+  others.
+- `AddProduct` multiplies variables.
+- `AddQuotient` and `AddRemainder` divide one variable by another, with the same
+  rounding as Go.
+- `AddLookup` picks a value from a list by its position.
+- `AddOdd` requires an odd number of choices.
 - `Model.Maximize` makes a total as high as possible, without negating any
   numbers.
 - `Options.Log` receives CP-SAT's own log, which helps to see why a solve is
@@ -25,6 +36,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 - `Task` has new fields, so it can no longer be compared with `==`, and
   `Task{start, 3}` must be written with field names.
+
+### Fixed
+
+- When CP-SAT rejects a model without saying why, `InvalidModelError` now says so
+  instead of ending after the colon.
 
 ## [0.1.0] - 2026-12-27
 
