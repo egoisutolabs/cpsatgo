@@ -152,13 +152,32 @@ func (m *Model) AddExactlyOne(bools ...Var) {
 	}
 }
 
-// Minimize sets the total to make as low as possible, replacing any earlier
-// one. To maximize, negate each Times. Without a call to Minimize, Solve looks
-// for any answer.
+// Minimize sets the total to make as low as possible. It replaces the total of
+// any earlier call to Minimize or [Model.Maximize]. Without a call to either,
+// Solve looks for any answer.
 func (m *Model) Minimize(terms []Term) {
 	if vars, times, ok := m.split("Minimize", terms); ok {
 		m.proto.Objective = &cpmodel.CpObjectiveProto{Vars: vars, Coeffs: times}
 	}
+}
+
+// Maximize sets the total to make as high as possible. It replaces the total of
+// any earlier call to Maximize or [Model.Minimize].
+func (m *Model) Maximize(terms []Term) {
+	vars, times, ok := m.split("Maximize", terms)
+	if !ok {
+		return
+	}
+	for i, n := range times { // CP-SAT can only minimize
+		if n == math.MinInt64 {
+			m.reject("Maximize was given a Times of math.MinInt64, which cannot be negated")
+			return
+		}
+		times[i] = -n
+	}
+	// The factor of -1 marks them as negated, so that CP-SAT's log shows the real
+	// totals.
+	m.proto.Objective = &cpmodel.CpObjectiveProto{Vars: vars, Coeffs: times, ScalingFactor: -1}
 }
 
 // SuggestValue gives v a value in the starting answer. The suggestions need not

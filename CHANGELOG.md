@@ -15,6 +15,11 @@ uses [Semantic Versioning](https://semver.org/).
 - `Task.LengthVar` lets the solver decide how long a task takes.
 - `Use` and `Model.AddCapacity`, which limit how much tasks use at once.
 - `Box` and `Model.AddNoOverlap2D`, which keep boxes from overlapping.
+- `Model.Maximize` makes a total as high as possible, without negating any
+  numbers.
+- `Options.Log` receives CP-SAT's own log, which helps to see why a solve is
+  slow.
+- `Model.SolveMany` returns the best few answers instead of one.
 
 ### Changed
 

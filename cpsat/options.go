@@ -2,6 +2,7 @@ package cpsat
 
 import (
 	"fmt"
+	"io"
 	"math"
 	"time"
 
@@ -23,9 +24,9 @@ type Options struct {
 	StepLimit float64
 
 	// GapLimit stops the solve once the total is proven to be this close to the
-	// lowest, as a share of the total: 0.05 is within 5%. The status is then
-	// [Feasible], or [Optimal] if the total is also the lowest. The default is
-	// no limit.
+	// best, as a share of the total: 0.05 is within 5%. The status is then
+	// [Feasible], or [Optimal] if the total is also the best. The default is no
+	// limit.
 	GapLimit float64
 
 	// Workers is how many threads search at once. The default is 1, which is
@@ -39,6 +40,12 @@ type Options struct {
 	// default is 1. Level 2 can be far faster when many constraints are about
 	// variables that are 0 or 1. Use -1 for none, which CP-SAT calls level 0.
 	LinearizationLevel int32
+
+	// Log is where to write CP-SAT's own log of the solve, which helps to see why
+	// it is slow. The log comes in one piece when the solve ends, however it ends.
+	// It does not change the answer, and neither does an error from Log. The
+	// default is to write nothing.
+	Log io.Writer
 }
 
 // DefaultOptions returns the defaults written out in full.
@@ -90,6 +97,11 @@ func (o Options) parameters() (*satparameters.SatParameters, error) {
 	}
 	if o.GapLimit > 0 {
 		p.RelativeGapLimit = proto.Float64(o.GapLimit)
+	}
+	if o.Log != nil {
+		p.LogSearchProgress = proto.Bool(true)
+		p.LogToResponse = proto.Bool(true)
+		p.LogToStdout = proto.Bool(false) // on by default
 	}
 	return p, nil
 }
