@@ -6,6 +6,8 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
 ### Added
 
 - An example that plans who is on call, also at the top of the README.
