@@ -83,9 +83,7 @@ func (m *Model) AddIntFrom(ranges ...Range) Var {
 			domain[last] = max(domain[last], r.Most)
 		}
 	}
-	v := m.AddInt(0, 0)
-	m.proto.Variables[v.index].Domain = domain
-	return v
+	return m.addVar(domain...)
 }
 
 // AddLargest makes target equal to the largest of vars. With no vars, the model
@@ -121,6 +119,13 @@ func (m *Model) AddProduct(target Var, factors ...Var) {
 // Go. The limits of divisor must leave out 0.
 func (m *Model) AddQuotient(target, number, divisor Var) {
 	if argument, ok := m.argument("AddQuotient", 1, target, number, divisor); ok {
+		domain := m.proto.Variables[divisor.index].Domain
+		for i := 0; i < len(domain); i += 2 {
+			if domain[i] <= 0 && domain[i+1] >= 0 {
+				m.reject("AddQuotient cannot divide by " + m.describe(divisor) + ", because it can be 0")
+				return
+			}
+		}
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_IntDiv{IntDiv: argument},
 		})
@@ -132,6 +137,10 @@ func (m *Model) AddQuotient(target, number, divisor Var) {
 // can outlast its limits if number is very wide; see the modeling guide.
 func (m *Model) AddRemainder(target, number, divisor Var) {
 	if argument, ok := m.argument("AddRemainder", 1, target, number, divisor); ok {
+		if least, _ := m.limits(divisor); least < 1 {
+			m.reject("AddRemainder cannot divide by " + m.describe(divisor) + ", because it can be below 1")
+			return
+		}
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_IntMod{IntMod: argument},
 		})
@@ -139,10 +148,14 @@ func (m *Model) AddRemainder(target, number, divisor Var) {
 }
 
 // AddLookup makes target equal to the variable at position in list. Positions
-// start at 0, and one outside the list is not allowed.
+// start at 0, and one outside the list is not allowed. An empty list is a mistake.
 func (m *Model) AddLookup(target, position Var, list ...Var) {
 	indexes, ok := m.indexes("AddLookup", append([]Var{target, position}, list...))
 	if !ok {
+		return
+	}
+	if len(list) == 0 {
+		m.reject("AddLookup was given an empty list")
 		return
 	}
 	all := expressions(indexes, 1)
@@ -157,7 +170,7 @@ func (m *Model) AddLookup(target, position Var, list ...Var) {
 // to 0 and 1, as those from [Model.AddBool] are. With no variables, the model has
 // no answer. For an even number, add a variable that is always 1.
 func (m *Model) AddOdd(bools ...Var) {
-	if literals, ok := m.indexes("AddOdd", bools); ok {
+	if literals, ok := m.choices("AddOdd", bools); ok {
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_BoolXor{BoolXor: &cpmodel.BoolArgumentProto{Literals: literals}},
 		})

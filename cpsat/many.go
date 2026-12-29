@@ -34,7 +34,7 @@ func (m *Model) SolveMany(ctx context.Context, options Options, most int, differ
 	found := &cpmodel.TableConstraintProto{Negated: true} // allows none of its values
 	for _, v := range differ {
 		if v.model != m { // not owns, which would change m
-			return nil, false, &InvalidModelError{Reason: "SolveMany was given a variable from another model"}
+			return nil, false, &InvalidModelError{Reason: "SolveMany was given " + stranger(v) + caller()}
 		}
 		found.Vars = append(found.Vars, v.index)
 	}

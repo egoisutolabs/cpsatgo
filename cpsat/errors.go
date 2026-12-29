@@ -3,7 +3,7 @@ package cpsat
 // InvalidModelError means the problem itself was rejected, by CP-SAT or by this
 // package.
 type InvalidModelError struct {
-	Reason string // in CP-SAT's words when CP-SAT rejected it
+	Reason string // in CP-SAT's words if CP-SAT rejected it, or else with the file and line of the bad call
 }
 
 func (e *InvalidModelError) Error() string { return "cpsat: invalid model: " + e.Reason }
