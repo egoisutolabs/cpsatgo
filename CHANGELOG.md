@@ -6,6 +6,11 @@ uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Six runnable API examples for scheduling, packing, conditional constraints and
+  finding the best few answers.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added
