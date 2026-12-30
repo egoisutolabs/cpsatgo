@@ -11,6 +11,15 @@ uses [Semantic Versioning](https://semver.org/).
 - Six runnable API examples for scheduling, packing, conditional constraints and
   finding the best few answers.
 
+### Changed
+
+- An error about a mistake in a model says which line of your program made it, such
+  as `(main.go:24)`, and gives the variable's name and limits where that helps.
+  Limits that are too wide, and numbers that could overflow, are still reported in
+  CP-SAT's words and without a line.
+- A `Var` that was never set is now called that, and not a variable from another
+  model.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added

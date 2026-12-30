@@ -267,21 +267,32 @@ never change which answers are allowed.
 ## Mistakes
 
 The methods above return no errors. `Solve` reports the first mistake as an
-`*InvalidModelError`; see [Solving](solving.md#errors).
-
-CP-SAT's own errors say `var #0` for the first variable. To see which one that
-is, give it a name:
+`*InvalidModelError`, with the line of your program that made it:
 
 ```go
-boxes := model.AddInt(5, 2) // the limits are in the wrong order
+boxes := model.AddInt(0, 9)
 model.Name(boxes, "boxes")
+model.AddExactlyOne(model.AddBool(), boxes) // main.go, line 24
 
-_, err := model.Solve(ctx, cpsat.DefaultOptions()) // ... var #0 ... name: "boxes" ...
+_, err := model.Solve(ctx, cpsat.DefaultOptions())
+// cpsat: invalid model: AddExactlyOne was given "boxes" from 0 to 9, but it needs one from 0 to 1 (main.go:24)
 ```
 
-A name must be valid UTF-8, and it does not change the answer.
+Name a variable before you use it, or the error says `a variable from 0 to 9`. A
+name must be valid UTF-8, and it does not change the answer.
 
-Errors about constraints still use numbers. Print the model to look them up:
+A few mistakes are only found by CP-SAT, when `Solve` runs: limits that are too
+wide, and sums and other numbers that could grow too large. Those errors have no
+line. They say `var #0` for the first variable, and also show its name:
+
+```go
+crates := model.AddInt(0, math.MaxInt64) // too wide
+model.Name(crates, "crates")
+
+_, err := model.Solve(ctx, cpsat.DefaultOptions()) // ... var #0 ... name: "crates" ...
+```
+
+They use numbers for constraints too. Print the model to look them up:
 
 ```go
 fmt.Println(model)

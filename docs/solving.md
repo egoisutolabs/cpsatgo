@@ -57,8 +57,9 @@ result, err := model.Solve(ctx, cpsat.Options{Log: &log})
 
 It shows how large the model is, how CP-SAT made it smaller, and when each better
 answer and bound was found. It is written in one piece when the solve ends, also
-when a limit or the context stopped it and when CP-SAT rejected the model. The
-answer is the same with and without it.
+when a limit or the context stopped it and when CP-SAT rejected the model. There is
+no log if cpsatgo finds a mistake first, because CP-SAT then does not run. The
+answer is the same with and without a log.
 
 **If you need the same answer every time**, keep one worker and use `StepLimit`
 instead of `TimeLimit`. A time limit can stop at a different point when the
@@ -164,7 +165,7 @@ seconds.
 
 | Error | Cause |
 | --- | --- |
-| `*InvalidModelError` | A variable from another model, limits in the wrong order, numbers too large, a name that is not valid UTF-8, a combination of the wrong length, a divisor that can be 0, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `AddOdd`, `OnlyIf` or `Unless` |
+| `*InvalidModelError` | A variable from another model or one that was never set, limits in the wrong order, numbers too large, a name that is not valid UTF-8, a combination of the wrong length, a divisor that can be 0, an empty list in `AddLookup`, an `Amount` below 0, or a variable that is not limited to 0 and 1 in `AddAtMostOne`, `AddExactlyOne`, `AddOdd`, `OnlyIf`, `Unless` or `Task.OnlyIf` |
 | `*InvalidOptionsError` | An option with a value that cannot be used, or asking `SolveMany` for fewer than 1 answer |
 | `ctx.Err()` | The context ended first. This is the only error from `Solve` that comes with a result |
 
@@ -175,7 +176,8 @@ if errors.As(err, &invalid) {
 }
 ```
 
-When the reason comes from CP-SAT, it gives variables and constraints by number,
+The reason ends with the line of the bad call, such as `(main.go:24)`. When it
+comes from CP-SAT, it has no line and gives variables and constraints by number,
 counting from 0 in the order they were added. To find them, name the variables
 and print the model; see [Modeling](modeling.md#mistakes).
 

@@ -6,8 +6,14 @@
 package cpsat
 
 import (
+	"fmt"
 	"math"
+	"path"
+	"reflect"
+	"runtime"
 	"slices"
+	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"google.golang.org/protobuf/encoding/prototext"
@@ -35,7 +41,8 @@ type Term struct {
 // Model is a problem to solve. The zero value is an empty model, ready to use.
 //
 // The methods that build a model return no errors. [Model.Solve] reports the
-// first bad call instead. Several goroutines may solve the same model at once,
+// first bad call instead, with its file and line if this package finds the
+// mistake and not CP-SAT. Several goroutines may solve the same model at once,
 // but not while another goroutine is still changing it.
 type Model struct {
 	proto       cpmodel.CpModelProto
@@ -46,19 +53,29 @@ type Model struct {
 // NewModel returns an empty model.
 func NewModel() *Model { return &Model{} }
 
-// AddInt adds a variable whose value is from least to most, both included.
-// CP-SAT rejects limits outside about ±4.6 × 10¹⁸.
+// AddInt adds a variable whose value is from least to most, both included. It is
+// a mistake if least is above most. CP-SAT rejects limits outside about
+// ±4.6 × 10¹⁸.
 func (m *Model) AddInt(least, most int64) Var {
-	m.proto.Variables = append(m.proto.Variables, &cpmodel.IntegerVariableProto{Domain: []int64{least, most}})
+	if least > most {
+		m.reject(fmt.Sprintf("AddInt was given limits in the wrong order, from %d to %d", least, most))
+	}
+	return m.addVar(least, most)
+}
+
+// addVar adds a variable with a domain in CP-SAT's form, which it does not check.
+func (m *Model) addVar(domain ...int64) Var {
+	m.proto.Variables = append(m.proto.Variables, &cpmodel.IntegerVariableProto{Domain: domain})
 	return Var{model: m, index: int32(len(m.proto.Variables) - 1)}
 }
 
 // AddBool adds a variable that is 0 or 1.
 func (m *Model) AddBool() Var { return m.AddInt(0, 1) }
 
-// Name gives v a name to show in [Model.String] and in CP-SAT's errors about v.
-// It replaces any earlier name and does not change the answer. The name must be
-// valid UTF-8, and several variables may share one.
+// Name gives v a name to show in [Model.String] and in errors about v. Call it
+// before v is used, or an error about that use may not show the name. It replaces
+// any earlier name and does not change the answer. The name must be valid UTF-8,
+// and several variables may share one.
 func (m *Model) Name(v Var, name string) {
 	if !m.owns("Name", v) {
 		return
@@ -118,7 +135,7 @@ func (c Constraint) when(call string, conditions []Var, negate bool) Constraint 
 	if c.proto == nil {
 		return c // Solve already reports the bad call
 	}
-	literals, ok := c.model.indexes(call, conditions)
+	literals, ok := c.model.choices(call, conditions)
 	if !ok {
 		return c
 	}
@@ -134,7 +151,7 @@ func (c Constraint) when(call string, conditions []Var, negate bool) Constraint 
 // AddAtMostOne allows no more than one of the variables to be 1. Each must be
 // limited to 0 and 1, as those from [Model.AddBool] are.
 func (m *Model) AddAtMostOne(bools ...Var) {
-	if literals, ok := m.indexes("AddAtMostOne", bools); ok {
+	if literals, ok := m.choices("AddAtMostOne", bools); ok {
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_AtMostOne{AtMostOne: &cpmodel.BoolArgumentProto{Literals: literals}},
 		})
@@ -145,7 +162,7 @@ func (m *Model) AddAtMostOne(bools ...Var) {
 // must be limited to 0 and 1, as those from [Model.AddBool] are. With no
 // variables, the model has no answer.
 func (m *Model) AddExactlyOne(bools ...Var) {
-	if literals, ok := m.indexes("AddExactlyOne", bools); ok {
+	if literals, ok := m.choices("AddExactlyOne", bools); ok {
 		m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 			Constraint: &cpmodel.ConstraintProto_ExactlyOne{ExactlyOne: &cpmodel.BoolArgumentProto{Literals: literals}},
 		})
@@ -240,20 +257,71 @@ func (m *Model) indexes(call string, vars []Var) (indexes []int32, ok bool) {
 	return indexes, true
 }
 
+// choices is indexes for variables that must also be limited to 0 and 1.
+func (m *Model) choices(call string, vars []Var) (indexes []int32, ok bool) {
+	indexes, ok = m.indexes(call, vars)
+	if !ok {
+		return nil, false
+	}
+	for _, v := range vars {
+		if least, most := m.limits(v); least < 0 || most > 1 {
+			m.reject(call + " was given " + m.describe(v) + ", but it needs one from 0 to 1")
+			return nil, false
+		}
+	}
+	return indexes, true
+}
+
 // owns reports whether v came from m, and records a bad call if not. CP-SAT
 // sees only the index, so it would use the wrong variable without a word.
 func (m *Model) owns(call string, v Var) bool {
 	if v.model == m {
 		return true
 	}
-	m.reject(call + " was given a variable from another model")
+	m.reject(call + " was given " + stranger(v))
 	return false
+}
+
+// stranger describes a variable that is not from the model it was given to.
+func stranger(v Var) string {
+	if v.model == nil {
+		return "a variable that was never set"
+	}
+	return "a variable from another model"
+}
+
+// describe returns the name of v, if it has one, and its limits.
+func (m *Model) describe(v Var) string {
+	name := "a variable"
+	if given := m.proto.Variables[v.index].Name; given != "" {
+		name = strconv.Quote(given)
+	}
+	least, most := m.limits(v)
+	return fmt.Sprintf("%s from %d to %d", name, least, most)
 }
 
 // reject records a bad call for Solve to report, unless there already is one.
 func (m *Model) reject(reason string) {
 	if m.firstBad == nil {
-		m.firstBad = &InvalidModelError{Reason: reason}
+		m.firstBad = &InvalidModelError{Reason: reason + caller()}
+	}
+}
+
+// caller returns the line that called this package, such as " (main.go:24)". It
+// returns "" for a call right in a go statement, which has no line of its own.
+func caller() string {
+	inside := reflect.TypeFor[Model]().PkgPath() + "."
+	calls := make([]uintptr, 32) // far more than this package ever has
+	frames := runtime.CallersFrames(calls[:runtime.Callers(1, calls)])
+	for {
+		frame, _ := frames.Next()
+		switch {
+		case strings.HasPrefix(frame.Function, inside):
+			continue
+		case frame.Function == "" || strings.HasPrefix(frame.Function, "runtime."):
+			return ""
+		}
+		return fmt.Sprintf(" (%s:%d)", path.Base(frame.File), frame.Line)
 	}
 }
 
@@ -293,8 +361,8 @@ type Use struct {
 }
 
 // AddCapacity lets the tasks that run at the same time use no more than most in
-// total. A task with an Amount or a length of 0 uses nothing. CP-SAT rejects an
-// Amount below 0. With most below 0, the model has no answer.
+// total. A task with an Amount or a length of 0 uses nothing. An Amount below 0 is
+// a mistake. With most below 0, the model has no answer.
 //
 // It is a mistake if most times the time from the earliest start to the latest
 // end is over 2⁶¹, or if the lengths times their amounts add up to more than
@@ -306,6 +374,12 @@ func (m *Model) AddCapacity(most int64, uses ...Use) {
 	}
 	if !m.checkTasks("AddCapacity", tasks) {
 		return
+	}
+	for _, use := range uses {
+		if use.Amount < 0 {
+			m.reject(fmt.Sprintf("AddCapacity was given an Amount of %d, which is below 0", use.Amount))
+			return
+		}
 	}
 	// Once every task left has length 1, CP-SAT 9.15 can count one that should be
 	// ignored. Doubling every time avoids that and does not change the answer.
@@ -397,7 +471,7 @@ func (m *Model) AddNoOverlap2D(boxes ...Box) {
 func (m *Model) moveUnless(task Task, place int64) Task {
 	least, _ := m.limits(task.Start)
 	_, most := m.lengths(task)
-	start, length := m.AddInt(least, place), m.AddInt(0, most)
+	start, length := m.addVar(least, place), m.addVar(0, most) // not AddInt, because place can overflow
 	m.Name(start, "left edge of a box")
 	m.Name(length, "width of a box")
 
@@ -417,8 +491,9 @@ func (m *Model) moveUnless(task Task, place int64) Task {
 // checkTasks reports whether every task can be used, and records a bad call if
 // not.
 func (m *Model) checkTasks(call string, tasks []Task) bool {
+	onlyIf := "Task.OnlyIf in " + call
 	for _, task := range tasks {
-		if _, ok := m.indexes(call, task.OnlyIf); !ok || !m.owns(call, task.Start) {
+		if _, ok := m.choices(onlyIf, task.OnlyIf); !ok || !m.owns(call, task.Start) {
 			return false
 		}
 		if task.LengthVar != (Var{}) {
@@ -496,7 +571,7 @@ func (m *Model) addIntervals(tasks []Task, scale int64) []int32 {
 func (m *Model) addEnd(task Task) Var {
 	leastStart, mostStart := m.limits(task.Start)
 	leastLength, mostLength := m.lengths(task)
-	end := m.AddInt(leastStart+leastLength, mostStart+mostLength)
+	end := m.addVar(leastStart+leastLength, mostStart+mostLength)
 	m.Name(end, "end of a task")
 	m.AddEqual([]Term{task.Start.Times(1), task.LengthVar.Times(1), end.Times(-1)}, 0)
 	return end

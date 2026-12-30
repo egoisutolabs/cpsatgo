@@ -450,7 +450,7 @@ func endings() map[string]ending {
 	x := simple.AddInt(0, 9)
 	simple.Maximize([]cpsat.Term{x.Times(2)})
 	impossible.AddEqual(nil, 1)
-	invalid.AddInt(5, 2)
+	invalid.AddInt(0, math.MaxInt64) // CP-SAT finds this mistake, so there is a log
 	hard, vars := hardModel()
 	return map[string]ending{
 		"empty model":        {model: empty},
@@ -822,7 +822,7 @@ func TestSolveManyMistakes(t *testing.T) {
 	}
 
 	bad, wide := cpsat.NewModel(), cpsat.NewModel()
-	bad.AddInt(5, 2)
+	bad.AddInt(0, math.MaxInt64)
 	wide.AddInt(0, 1<<62-1) // allowed, but too large for CP-SAT to rule out an answer
 	wide.AddInt(0, 1<<62-1)
 	for name, c := range map[string]struct {
@@ -831,8 +831,8 @@ func TestSolveManyMistakes(t *testing.T) {
 		reason string
 		found  int
 	}{
-		"another model": {m, []cpsat.Var{cpsat.NewModel().AddBool()}, "SolveMany ", 0},
-		"zero Var":      {m, []cpsat.Var{{}}, "SolveMany ", 0},
+		"another model": {m, []cpsat.Var{cpsat.NewModel().AddBool()}, "SolveMany was given a variable from another model (solve_test.go:", 0},
+		"zero Var":      {m, []cpsat.Var{{}}, "SolveMany was given a variable that was never set (solve_test.go:", 0},
 		"bad model":     {bad, nil, "domain", 0},
 		"large limits":  {wide, nil, "limits", 1},
 	} {

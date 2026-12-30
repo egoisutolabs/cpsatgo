@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -575,15 +577,65 @@ func TestMinimizeAndMaximize(t *testing.T) {
 	}
 }
 
+func TestMistakeHasLine(t *testing.T) {
+	low, high := cpsat.Range{Least: -9, Most: -5}, cpsat.Range{Least: 0, Most: 3}
+	// Each function is on one line, so that is the line to expect.
+	for _, c := range []struct {
+		reason string
+		build  func(m *cpsat.Model, x cpsat.Var) // x is "boxes", from 0 to 9
+	}{
+		{`AddExactlyOne was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddExactlyOne(m.AddBool(), x) }},
+		{`AddExactlyOne was given a variable from -1 to 1, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddExactlyOne(m.AddInt(-1, 1)) }},
+		{`AddAtMostOne was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddAtMostOne(x) }},
+		{`AddOdd was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddOdd(x) }},
+		{`OnlyIf was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddEqual(nil, 0).OnlyIf(x) }},
+		{`Unless was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddEqual(nil, 0).Unless(x) }},
+		{`Task.OnlyIf in AddNoOverlap was given "boxes" from 0 to 9, but it needs one from 0 to 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddNoOverlap(cpsat.Task{Start: x, OnlyIf: []cpsat.Var{x}}) }},
+		{`AddInt was given limits in the wrong order, from 5 to 2`, func(m *cpsat.Model, x cpsat.Var) { m.AddInt(5, 2) }},
+		{`AddIntFrom was given a range from 5 to 2`, func(m *cpsat.Model, x cpsat.Var) { m.AddIntFrom(cpsat.Range{Least: 5, Most: 2}) }},
+		{`AddIntFrom was given no ranges`, func(m *cpsat.Model, x cpsat.Var) { m.AddIntFrom() }},
+		{`AddQuotient cannot divide by "boxes" from 0 to 9, because it can be 0`, func(m *cpsat.Model, x cpsat.Var) { m.AddQuotient(x, x, x) }},
+		{`AddQuotient cannot divide by a variable from -9 to 3, because it can be 0`, func(m *cpsat.Model, x cpsat.Var) { m.AddQuotient(x, x, m.AddIntFrom(low, high)) }},
+		{`AddRemainder cannot divide by "boxes" from 0 to 9, because it can be below 1`, func(m *cpsat.Model, x cpsat.Var) { m.AddRemainder(x, x, x) }},
+		{`AddLookup was given an empty list`, func(m *cpsat.Model, x cpsat.Var) { m.AddLookup(x, x) }},
+		{`AddCapacity was given an Amount of -1, which is below 0`, func(m *cpsat.Model, x cpsat.Var) { m.AddCapacity(4, cpsat.Use{Task: cpsat.Task{Start: x}, Amount: -1}) }},
+		{`AddNoOverlap was given a variable that was never set`, func(m *cpsat.Model, x cpsat.Var) { m.AddNoOverlap(cpsat.Task{Length: 3}) }},
+		{`AddNoOverlap was given a task whose length can be below 0`, func(m *cpsat.Model, x cpsat.Var) { m.AddNoOverlap(cpsat.Task{Start: x, Length: -2}) }},
+		{`AddNoOverlap was given a task with both a Length and a LengthVar`, func(m *cpsat.Model, x cpsat.Var) { m.AddNoOverlap(cpsat.Task{Start: x, Length: 1, LengthVar: x}) }},
+		{`AddCapacity was given numbers that are too large together. Use closer limits or larger units`, func(m *cpsat.Model, x cpsat.Var) { m.AddCapacity(1<<61, cpsat.Use{Task: cpsat.Task{Start: x}}) }},
+		{`AddAllowed was given 1 variables, but row 0 has 2 values`, func(m *cpsat.Model, x cpsat.Var) { m.AddAllowed([]cpsat.Var{x}, []int64{1, 2}) }},
+		{`AddForbidden was given no variables`, func(m *cpsat.Model, x cpsat.Var) { m.AddForbidden(nil) }},
+		{`Maximize was given a Times of math.MinInt64, which cannot be negated`, func(m *cpsat.Model, x cpsat.Var) { m.Maximize([]cpsat.Term{x.Times(math.MinInt64)}) }},
+		{`Name was given a name that is not valid UTF-8`, func(m *cpsat.Model, x cpsat.Var) { m.Name(x, "\xff") }},
+	} {
+		m := cpsat.NewModel()
+		x := m.AddInt(0, 9)
+		m.Name(x, "boxes")
+		c.build(m, x)
+		m.AddInt(8, 7) // only the first mistake is reported
+
+		pc := reflect.ValueOf(c.build).Pointer()
+		_, line := runtime.FuncForPC(pc).FileLine(pc)
+		want := fmt.Sprintf("cpsat: invalid model: %s (model_test.go:%d)", c.reason, line)
+		var log strings.Builder
+		if _, err := m.Solve(context.Background(), cpsat.Options{Log: &log}); err == nil || err.Error() != want {
+			t.Errorf("got  %v\nwant %s", err, want)
+		}
+		if log.Len() > 0 {
+			t.Errorf("%s: CP-SAT was started:\n%s", c.reason, &log)
+		}
+	}
+}
+
 func TestInvalidModel(t *testing.T) {
 	for name, c := range map[string]struct {
 		reason string
 		build  func(m *cpsat.Model)
 	}{
-		"at most one, not 0 or 1": {"at_most_one", func(m *cpsat.Model) { m.AddAtMostOne(m.AddInt(0, 9), m.AddBool()) }},
-		"exactly one, not 0 or 1": {"exactly_one", func(m *cpsat.Model) { m.AddExactlyOne(m.AddInt(0, 9), m.AddBool()) }},
-		"only if, not 0 or 1":     {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddInt(0, 9)) }},
-		"unless, not 0 or 1":      {"enforcement literal", func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddInt(0, 9)) }},
+		"at most one, not 0 or 1": {"AddAtMostOne was given a variable from 0 to 9", func(m *cpsat.Model) { m.AddAtMostOne(m.AddInt(0, 9), m.AddBool()) }},
+		"exactly one, not 0 or 1": {"AddExactlyOne was given a variable from 0 to 9", func(m *cpsat.Model) { m.AddExactlyOne(m.AddInt(0, 9), m.AddBool()) }},
+		"only if, not 0 or 1":     {"OnlyIf was given a variable from 0 to 9", func(m *cpsat.Model) { m.AddEqual(nil, 0).OnlyIf(m.AddInt(0, 9)) }},
+		"unless, not 0 or 1":      {"Unless was given a variable from 0 to 9", func(m *cpsat.Model) { m.AddEqual(nil, 0).Unless(m.AddInt(0, 9)) }},
 		"allowed, short row": {"AddAllowed was given 2 variables, but row 1 has 1 values", func(m *cpsat.Model) {
 			m.AddAllowed([]cpsat.Var{m.AddBool(), m.AddBool()}, []int64{0, 1}, []int64{1})
 		}},
@@ -596,24 +648,24 @@ func TestInvalidModel(t *testing.T) {
 		"ranges at the ends of int64": {"domain", func(m *cpsat.Model) {
 			m.AddIntFrom(cpsat.Range{Least: math.MinInt64, Most: math.MaxInt64}, cpsat.Range{Least: math.MinInt64, Most: 0}, cpsat.Range{Least: math.MaxInt64, Most: math.MaxInt64})
 		}},
-		"divisor can be 0":        {"divisor cannot contain 0", func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
-		"remainder, can be 0":     {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
-		"remainder, can be below": {"strictly positive", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
-		"lookup in an empty list": {"element", func(m *cpsat.Model) { m.AddLookup(m.AddBool(), m.AddBool()) }},
-		"odd, not 0 or 1":         {"bool_xor", func(m *cpsat.Model) { m.AddOdd(m.AddInt(0, 9), m.AddBool()) }},
+		"divisor can be 0":        {"can be 0", func(m *cpsat.Model) { m.AddQuotient(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be 0":     {"can be below 1", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(0, 9)) }},
+		"remainder, can be below": {"can be below 1", func(m *cpsat.Model) { m.AddRemainder(m.AddBool(), m.AddBool(), m.AddInt(-3, -1)) }},
+		"lookup in an empty list": {"empty list", func(m *cpsat.Model) { m.AddLookup(m.AddBool(), m.AddBool()) }},
+		"odd, not 0 or 1":         {"AddOdd was given a variable from 0 to 9", func(m *cpsat.Model) { m.AddOdd(m.AddInt(0, 9), m.AddBool()) }},
 		"rejected without a reason": {"CP-SAT gave no reason", func(m *cpsat.Model) {
 			m.AddRemainder(m.AddBool(), m.AddInt(-1<<62+1, 1), m.AddInt(1, 9))
 		}},
-		"limits reversed": {"domain", func(m *cpsat.Model) { m.AddInt(5, 2) }},
+		"limits reversed": {"wrong order", func(m *cpsat.Model) { m.AddInt(5, 2) }},
 		"largest int64":   {"domain", func(m *cpsat.Model) { m.AddInt(0, math.MaxInt64) }},
 		"smallest int64":  {"domain", func(m *cpsat.Model) { m.AddInt(math.MinInt64, 0) }},
 		"length below 0": {"below 0", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: -2})
 		}},
-		"amount below 0": {"Demand", func(m *cpsat.Model) {
+		"amount below 0": {"Amount of -1", func(m *cpsat.Model) {
 			m.AddCapacity(4, cpsat.Use{Task: cpsat.Task{Start: m.AddInt(0, 20), Length: 3}, Amount: -1})
 		}},
-		"optional amount below 0": {"Demand", func(m *cpsat.Model) {
+		"optional amount below 0": {"Amount of -1", func(m *cpsat.Model) {
 			task := cpsat.Task{Start: m.AddInt(0, 20), Length: 3, OnlyIf: []cpsat.Var{m.AddBool()}}
 			m.AddCapacity(4, cpsat.Use{Task: task, Amount: -1})
 		}},
@@ -652,7 +704,7 @@ func TestInvalidModel(t *testing.T) {
 		"optional end could overflow": {"overflow", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: math.MaxInt64, OnlyIf: []cpsat.Var{m.AddBool()}})
 		}},
-		"task only if, not 0 or 1": {"enforcement literal", func(m *cpsat.Model) {
+		"task only if, not 0 or 1": {"Task.OnlyIf in AddNoOverlap was given a variable from 0 to 9", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: 3, OnlyIf: []cpsat.Var{m.AddInt(0, 9)}})
 		}},
 		"flexible end could overflow": {"end of a task", func(m *cpsat.Model) {
@@ -660,6 +712,10 @@ func TestInvalidModel(t *testing.T) {
 		}},
 		"flexible end overflows int64": {"var #0 ", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, math.MaxInt64), LengthVar: m.AddInt(0, 5)})
+		}},
+		"moved box overflows int64": {"var #0 ", func(m *cpsat.Model) {
+			x := cpsat.Task{Start: m.AddInt(math.MaxInt64, math.MaxInt64), LengthVar: m.AddInt(0, 5), OnlyIf: []cpsat.Var{m.AddBool()}}
+			m.AddNoOverlap2D(cpsat.Box{X: x, Y: cpsat.Task{Start: m.AddInt(0, 9), Length: 1}})
 		}},
 		"both lengths": {"both", func(m *cpsat.Model) {
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 20), Length: 3, LengthVar: m.AddInt(0, 5)})
@@ -682,7 +738,7 @@ func TestInvalidModel(t *testing.T) {
 func TestVariableFromAnotherModel(t *testing.T) {
 	other := cpsat.NewModel()
 	foreign := other.AddBool()
-	for name, v := range map[string]cpsat.Var{"another model": foreign, "zero Var": {}} {
+	for name, v := range map[string]cpsat.Var{"from another model": foreign, "that was never set": {}} {
 		for call, use := range map[string]func(m *cpsat.Model){
 			"AddEqual":        func(m *cpsat.Model) { m.AddEqual([]cpsat.Term{v.Times(1)}, 1) },
 			"AddAtLeast":      func(m *cpsat.Model) { m.AddAtLeast([]cpsat.Term{v.Times(1)}, 1) },
@@ -717,7 +773,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 				m.AddBool()
 				use(m)
 				m.AddEqual([]cpsat.Term{foreign.Times(1)}, 1) // the first bad call is the one reported
-				wantInvalid(t, m, call+" ")
+				wantInvalid(t, m, call+" was given a variable "+name+" (model_test.go:")
 			})
 		}
 	}
@@ -735,7 +791,7 @@ func TestVariableFromAnotherModel(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	m := cpsat.NewModel()
-	v := m.AddInt(5, 2)
+	v := m.AddInt(0, math.MaxInt64)
 	m.Name(v, "crates")
 	m.Name(v, "boxes") // replaces the first
 	wantInvalid(t, m, `name: "boxes"`)
@@ -1069,11 +1125,11 @@ func TestOptionalTaskWithSeveralConditions(t *testing.T) {
 }
 
 func TestOptionalTaskFromAnotherModel(t *testing.T) {
-	for name, v := range map[string]cpsat.Var{"another model": cpsat.NewModel().AddBool(), "zero Var": {}} {
+	for name, v := range map[string]cpsat.Var{"from another model": cpsat.NewModel().AddBool(), "that was never set": {}} {
 		t.Run(name, func(t *testing.T) {
 			m := cpsat.NewModel()
 			m.AddNoOverlap(cpsat.Task{Start: m.AddInt(0, 9), Length: 1, OnlyIf: []cpsat.Var{m.AddBool(), v}})
-			wantInvalid(t, m, "AddNoOverlap ")
+			wantInvalid(t, m, "Task.OnlyIf in AddNoOverlap was given a variable "+name)
 		})
 	}
 }
