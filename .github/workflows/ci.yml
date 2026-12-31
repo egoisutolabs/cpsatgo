@@ -4,22 +4,55 @@ on:
     branches: [main]
     tags: ['v*']
   pull_request:
+  schedule:
+    - cron: '23 6 * * 1' # Mondays. GitHub stops this after 60 days without a commit
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# `main` accepts a pull request only after checks named exactly `linux` and
+# `macos`, so the names of the jobs with Go 1.25 have to stay as they are.
+#
+# Go's cache is off because it does not notice a new OR-Tools, and because a
+# weekly run of unchanged code would only repeat the saved test results.
 jobs:
   macos:
+    name: ${{ matrix.go == 'stable' && 'macos with the newest Go' || 'macos' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.25', stable]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
-      - run: brew install or-tools
+          go-version: ${{ matrix.go }}
+          cache: false
+      # Without the update, brew installs the version from when GitHub built the
+      # runner's image, and not the one that users get today.
+      - run: brew update && brew install or-tools
       - run: make verify
+      - &new-install
+        name: Install the released version in an empty project
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: bash # with pipefail, so that a failed `go run` counts
+        run: |
+          mkdir "$RUNNER_TEMP/new"
+          cp examples/on_call/main.go "$RUNNER_TEMP/new"
+          cd "$RUNNER_TEMP/new"
+          go mod init new
+          go get github.com/egoisutolabs/cpsatgo/cpsat@latest
+          go run . | tee out.txt
+          head -1 out.txt | grep -x 'Optimal 5'
 
   linux:
+    name: ${{ matrix.go == 'stable' && 'linux with the newest Go' || 'linux' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ['1.25', stable]
     runs-on: ubuntu-24.04
     env:
       OR_TOOLS_URL: https://github.com/google/or-tools/releases/download/v9.15/or-tools_amd64_ubuntu-24.04_cpp_v9.15.6755.tar.gz
@@ -28,7 +61,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: ${{ matrix.go }}
+          cache: false
       - name: Install OR-Tools
         run: |
           folder="$RUNNER_TEMP/or-tools"
@@ -39,3 +73,4 @@ jobs:
           echo "CGO_CFLAGS=-I$folder/include" >> "$GITHUB_ENV"
           echo "CGO_LDFLAGS=-L$folder/lib -Wl,-rpath,$folder/lib" >> "$GITHUB_ENV"
       - run: make verify
+      - *new-install
