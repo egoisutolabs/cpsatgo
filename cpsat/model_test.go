@@ -1,6 +1,7 @@
 package cpsat_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -1451,5 +1452,89 @@ func TestCapacityOptionalTasksOfLengthOne(t *testing.T) {
 	m.Maximize([]cpsat.Term{choice.Times(1)})
 	if r := solve(t, m, cpsat.Options{}); r.Status() != cpsat.Optimal || r.Total() != 0 {
 		t.Fatal(r.Status(), r.Total())
+	}
+}
+
+// Three tasks with times so large that CP-SAT 9.15 ends the program or finds no
+// answer, unless its cuts are off.
+func TestLargeTimes(t *testing.T) {
+	flexible := func(m *cpsat.Model) []cpsat.Task {
+		return []cpsat.Task{
+			{Start: m.AddInt(0, 1_000_000_000), Length: 1},
+			{Start: m.AddInt(0, 0), Length: 800_000_000},
+			{Start: m.AddInt(0, 109_000_000), LengthVar: m.AddInt(200_000_000, 623_000_000)},
+		}
+	}
+	timestamps := func(m *cpsat.Model) []cpsat.Task { // nanoseconds since 1970
+		const now = 1_800_000_000_000_000_000
+		return []cpsat.Task{
+			{Start: m.AddInt(now, now+1), Length: 50},
+			{Start: m.AddInt(now, now+100), Length: 3},
+			{Start: m.AddInt(now, now+109), Length: 400},
+		}
+	}
+	capacity := func(most int64, amounts ...int64) func(*cpsat.Model, []cpsat.Task) {
+		return func(m *cpsat.Model, tasks []cpsat.Task) {
+			var uses []cpsat.Use
+			for i, task := range tasks {
+				uses = append(uses, cpsat.Use{Task: task, Amount: amounts[i]})
+			}
+			m.AddCapacity(most, uses...)
+		}
+	}
+	for name, c := range map[string]struct {
+		tasks func(*cpsat.Model) []cpsat.Task
+		rule  func(*cpsat.Model, []cpsat.Task)
+	}{
+		"capacity":                   {flexible, capacity(91, 1, 1, 90)},
+		"capacity with timestamps":   {timestamps, capacity(1, 1, 1, 1)},
+		"no overlap with timestamps": {timestamps, func(m *cpsat.Model, tasks []cpsat.Task) { m.AddNoOverlap(tasks...) }},
+		"boxes with timestamps": {timestamps, func(m *cpsat.Model, tasks []cpsat.Task) {
+			var boxes []cpsat.Box
+			for _, task := range tasks {
+				boxes = append(boxes, cpsat.Box{X: task, Y: cpsat.Task{Start: m.AddInt(0, 0), Length: 1}})
+			}
+			m.AddNoOverlap2D(boxes...)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := cpsat.NewModel()
+			c.rule(m, c.tasks(m))
+			for _, options := range []cpsat.Options{{}, {LinearizationLevel: 2}, {Workers: 8}} {
+				if r := solve(t, m, options); r.Status() != cpsat.Optimal {
+					t.Errorf("%+v: %v", options, r.Status())
+				}
+				if answers, _, err := m.SolveMany(t.Context(), options, 2); err != nil || len(answers) != 2 {
+					t.Errorf("SolveMany with %+v: %d answers, %v", options, len(answers), err)
+				}
+			}
+		})
+	}
+}
+
+// Without cuts some schedules are far slower, so ordinary ones keep them.
+func TestCutsAreOffOnlyForLargeTimes(t *testing.T) {
+	for _, c := range []struct {
+		latest  int64
+		options cpsat.Options
+		off     bool
+	}{
+		{1_000_000, cpsat.Options{LinearizationLevel: 2}, false},
+		{1_000_000, cpsat.Options{Workers: 8}, false},
+		{1 << 40, cpsat.Options{}, false}, // one worker at level 1 makes no cuts for tasks
+		{1 << 40, cpsat.Options{LinearizationLevel: 2}, true},
+		{1 << 40, cpsat.Options{Workers: 8}, true},
+	} {
+		m := cpsat.NewModel()
+		m.AddNoOverlap(
+			cpsat.Task{Start: m.AddInt(0, c.latest), Length: 3},
+			cpsat.Task{Start: m.AddInt(0, c.latest), Length: 2},
+		)
+		var log bytes.Buffer
+		c.options.Log = &log
+		solve(t, m, c.options)
+		if off := strings.Contains(log.String(), "cut_level: 0"); off != c.off {
+			t.Errorf("times up to %d with %+v: cuts off is %t", c.latest, c.options, off)
+		}
 	}
 }

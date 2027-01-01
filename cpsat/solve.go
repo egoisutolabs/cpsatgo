@@ -37,6 +37,10 @@ func (m *Model) Solve(ctx context.Context, options Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Only level 2 makes cuts for tasks, but one of several workers can use it too.
+	if m.largeTimes && (parameters.GetLinearizationLevel() > 1 || parameters.GetNumWorkers() > 1) {
+		parameters.CutLevel = proto.Int32(0)
+	}
 	response, err := solve(ctx, &m.proto, parameters)
 	if err != nil {
 		return nil, err

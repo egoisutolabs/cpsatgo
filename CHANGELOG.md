@@ -20,6 +20,13 @@ uses [Semantic Versioning](https://semver.org/).
 - A `Var` that was never set is now called that, and not a variable from another
   model.
 
+### Fixed
+
+- A schedule or packing with very large times, such as nanoseconds since 1970, could
+  end the whole program or be `Infeasible` when there was an answer. It happened with
+  `LinearizationLevel: 2` and with several `Workers`. CP-SAT's cuts overflow there,
+  so cpsatgo now turns them off for such models.
+
 ## [0.2.1] - 2026-12-28
 
 ### Added

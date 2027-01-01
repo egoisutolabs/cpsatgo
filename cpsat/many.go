@@ -44,7 +44,7 @@ func (m *Model) SolveMany(ctx context.Context, options Options, most int, differ
 		}
 	}
 
-	rest := &Model{firstBad: m.firstBad} // a copy of m without the answers so far
+	rest := &Model{largeTimes: m.largeTimes, firstBad: m.firstBad} // a copy of m without the answers so far
 	proto.Merge(&rest.proto, &m.proto)
 	for {
 		result, err := rest.Solve(ctx, options)
