@@ -47,6 +47,7 @@ type Term struct {
 type Model struct {
 	proto       cpmodel.CpModelProto
 	suggestions map[int32]int // variable index to its place in proto.SolutionHint
+	largeTimes  bool          // CP-SAT's cuts for tasks could overflow; see noteTimes
 	firstBad    *InvalidModelError
 }
 
@@ -348,6 +349,12 @@ func (m *Model) AddNoOverlap(tasks ...Task) {
 	if !m.checkTasks("AddNoOverlap", tasks) {
 		return
 	}
+	filled := 0.0
+	for _, task := range tasks {
+		_, length := m.lengths(task)
+		filled += float64(length)
+	}
+	m.noteTimes(tasks, max(m.span(tasks), filled))
 	intervals := m.addIntervals(tasks, 1)
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_NoOverlap{NoOverlap: &cpmodel.NoOverlapConstraintProto{Intervals: intervals}},
@@ -394,9 +401,11 @@ func (m *Model) AddCapacity(most int64, uses ...Use) {
 		_, length := m.lengths(task)
 		filled += float64(length) * float64(uses[i].Amount)
 	}
-	if !m.checkArea("AddCapacity", float64(most)*m.span(tasks), filled) {
+	room := float64(most) * m.span(tasks)
+	if !m.checkArea("AddCapacity", room, filled) {
 		return
 	}
+	m.noteTimes(tasks, max(room, filled)*float64(scale*scale))
 	intervals := m.addIntervals(tasks, scale)
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_Cumulative{Cumulative: &cpmodel.CumulativeConstraintProto{
@@ -435,7 +444,8 @@ func (m *Model) AddNoOverlap2D(boxes ...Box) {
 		_, height := m.lengths(box.Y)
 		filled += float64(width) * float64(height)
 	}
-	if !m.checkArea("AddNoOverlap2D", m.span(sides[:len(boxes)])*m.span(sides[len(boxes):]), filled) {
+	room := m.span(sides[:len(boxes)]) * m.span(sides[len(boxes):])
+	if !m.checkArea("AddNoOverlap2D", room, filled) {
 		return
 	}
 	// CP-SAT 9.15 can also give a wrong answer if some boxes are optional and a
@@ -455,6 +465,7 @@ func (m *Model) AddNoOverlap2D(boxes ...Box) {
 			}
 		}
 	}
+	m.noteTimes(sides, max(room, filled))
 	intervals := m.addIntervals(sides, 1)
 	m.proto.Constraints = append(m.proto.Constraints, &cpmodel.ConstraintProto{
 		Constraint: &cpmodel.ConstraintProto_NoOverlap_2D{NoOverlap_2D: &cpmodel.NoOverlap2DConstraintProto{
@@ -534,6 +545,20 @@ func (m *Model) span(tasks []Task) float64 {
 		first, last = min(first, float64(least)), max(last, float64(most)+float64(length))
 	}
 	return max(0, last-first)
+}
+
+// noteTimes records in largeTimes whether CP-SAT 9.15's cuts for these tasks could
+// overflow. It adds up the end of each task times what the task fills, without a
+// check, and a wrong sum can end the whole program or hide every answer. area is
+// the most that the tasks can fill.
+func (m *Model) noteTimes(tasks []Task, area float64) {
+	farthest := 0.0 // from 0, because CP-SAT does not count from the first start
+	for _, task := range tasks {
+		least, most := m.limits(task.Start)
+		_, length := m.lengths(task)
+		farthest = max(farthest, -float64(least), float64(most)+float64(length))
+	}
+	m.largeTimes = m.largeTimes || area*farthest > 1<<62
 }
 
 // addIntervals adds CP-SAT's form of each task, with its times multiplied by
